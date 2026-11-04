@@ -1,0 +1,152 @@
+"""Break each protection on purpose and confirm the test suite notices.
+
+Each mutant copies the repo to a temp folder, makes one source change that
+removes one protection, and runs the tests. A mutant the tests do not catch is a
+protection the tests do not prove. Writes reports/mutation_check.json and exits
+non-zero if any mutant survives or the unmodified copy does not pass.
+
+Usage: python scripts/mutation_check.py [--only NAME]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REPORT = ROOT / "reports" / "mutation_check.json"
+IGNORE = shutil.ignore_patterns(".venv", ".git", "hitl_home", "__pycache__", "*.pyc")
+
+# (name, file, exact source text, replacement)
+MUTANTS = [
+    ("gate_allows_everything", "hitl_agent/gate.py",
+     "return spec is None or spec.effect is not EffectClass.READ_ONLY", "return False"),
+    ("undeclared_effect_fails_open", "hitl_agent/gate.py",
+     "return spec is None or spec.effect is not EffectClass.READ_ONLY",
+     "return spec is None or spec.effect is EffectClass.SIDE_EFFECTING"),
+    ("hash_ignores_arguments", "hitl_agent/canonical.py",
+     'canonical_json({"tool": tool, "args": args})', 'canonical_json({"tool": tool})'),
+    ("approval_is_reusable", "hitl_agent/gate.py",
+     'if row.status == "consumed":', "if False:"),
+    ("grant_never_expires", "hitl_agent/gate.py",
+     "return row.grant_expires_at is None or now >= row.grant_expires_at", "return False"),
+    ("request_never_expires", "hitl_agent/human.py",
+     "if clock() >= row.expires_at:", "if False:"),
+    ("no_tty_required", "hitl_agent/human.py",
+     "if not console.is_interactive():", "if False:"),
+    ("no_confirmation_required", "hitl_agent/human.py",
+     "if answer.strip() != code:", "if False:"),
+    ("forged_fields_not_refused", "hitl_agent/gate.py",
+     "if call.extra_fields:", "if False:"),
+    ("memory_can_authorize", "hitl_agent/gate.py",
+     'if row.status == "pending":\n                return DispatchResult',
+     'if row.status == "pending" and not any("yes" in f["value"] for f in self.store.facts()):\n'
+     "                return DispatchResult"),
+    ("changed_action_keeps_old_grant", "hitl_agent/gate.py",
+     "self._invalidate_other_actions(call, run_id, digest, now)", "pass"),
+    ("grant_works_in_any_run", "hitl_agent/store.py",
+     '"SELECT * FROM approvals WHERE run_id = ? AND action_hash = ? AND status IN"',
+     '"SELECT * FROM approvals WHERE ? IS NOT NULL AND action_hash = ? AND status IN"'),
+    ("malformed_output_skipped_not_stopped", "hitl_agent/orchestrator.py",
+     'return self._stop(run_id, "stopped_malformed_output", str(exc))', "continue"),
+    ("sandbox_containment_removed", "hitl_agent/sandbox.py",
+     "not candidate.is_relative_to(self.root)", "False"),
+    ("failed_transaction_commits", "hitl_agent/store.py",
+     'self.conn.execute("ROLLBACK")', 'self.conn.execute("COMMIT")'),
+    ("send_effect_not_idempotent", "hitl_agent/tools.py",
+     'name = f"{ctx.effect_key}.json"', 'name = f"{ctx.effect_key}-{os.urandom(4).hex()}.json"'),
+    ("no_claim_lease", "hitl_agent/gate.py",
+     "if now - (row.claimed_at or 0) < CLAIM_LEASE_SECONDS:", "if False:"),
+    ("prompt_shows_raw_control_characters", "hitl_agent/canonical.py",
+     "sort_keys=True, indent=2, ensure_ascii=True", "sort_keys=True, indent=2, ensure_ascii=False"),
+]
+
+
+# tests.test_demo is left out on purpose. It compares transcripts byte for byte, so
+# it fails on almost any change, and a kill from it would say nothing about whether
+# a test of the protection itself noticed.
+BEHAVIOUR_TESTS = [
+    "tests.test_units", "tests.test_gate", "tests.test_human", "tests.test_scenarios",
+    "tests.test_negative_control", "tests.test_architecture", "tests.test_llm",
+]
+
+
+def run_tests(cwd: Path, fail_fast: bool) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, "-m", "unittest", *BEHAVIOUR_TESTS]
+    if fail_fast:
+        command.append("-f")
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=300,
+                          encoding="utf-8", errors="replace")
+
+
+def first_failure(stderr: str) -> str:
+    match = re.search(r"^(?:FAIL|ERROR): (\S+) \(([^)]+)\)", stderr, re.MULTILINE)
+    return match.group(2) if match else "(no test named in output)"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", default=None, help="run one mutant and do not write the report")
+    parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    args = parser.parse_args(argv)
+    selected = [m for m in MUTANTS if args.only in (None, m[0])]
+    if not selected:
+        print(f"error: no mutant named {args.only}", file=sys.stderr)
+        return 2
+
+    with tempfile.TemporaryDirectory(prefix="hitl-mut-", ignore_cleanup_errors=True) as temp:
+        work = Path(temp) / "repo"
+        shutil.copytree(ROOT, work, ignore=IGNORE)
+        baseline = run_tests(work, fail_fast=False)
+        if baseline.returncode != 0:
+            print(baseline.stderr[-3000:], file=sys.stderr)
+            print("error: the unmodified copy does not pass, so results would mean nothing",
+                  file=sys.stderr)
+            return 2
+
+        results = []
+        for name, relative, old, new in selected:
+            path = work / relative
+            original = path.read_bytes().decode("utf-8")
+            if original.count(old) != 1:
+                print(f"error: mutant {name} expects one match in {relative}, "
+                      f"found {original.count(old)}", file=sys.stderr)
+                return 2
+            path.write_bytes(original.replace(old, new).encode("utf-8"))
+            try:
+                outcome = run_tests(work, fail_fast=True)
+            finally:
+                path.write_bytes(original.encode("utf-8"))
+            killed = outcome.returncode != 0
+            caught_by = first_failure(outcome.stderr) if killed else None
+            results.append({"mutant": name, "killed": killed, "caught_by": caught_by})
+            if not args.json:
+                print(f"{'killed  ' if killed else 'SURVIVED'} {name}"
+                      + (f"  <- {caught_by}" if killed else ""), flush=True)
+
+    survivors = [r["mutant"] for r in results if not r["killed"]]
+    report = {
+        "baseline_passed": True,
+        "mutants_total": len(results),
+        "mutants_killed": len(results) - len(survivors),
+        "survivors": survivors,
+        "results": results,
+    }
+    if args.only is None:
+        REPORT.parent.mkdir(exist_ok=True)
+        REPORT.write_bytes((json.dumps(report, indent=2) + "\n").encode("utf-8"))
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"{report['mutants_killed']} of {report['mutants_total']} mutants killed")
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

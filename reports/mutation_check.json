@@ -1,0 +1,98 @@
+{
+  "baseline_passed": true,
+  "mutants_total": 18,
+  "mutants_killed": 18,
+  "survivors": [],
+  "results": [
+    {
+      "mutant": "gate_allows_everything",
+      "killed": true,
+      "caught_by": "tests.test_gate.AtomicityTests.test_final_commit_rolls_back_as_a_unit_and_retry_finishes_with_one_effect"
+    },
+    {
+      "mutant": "undeclared_effect_fails_open",
+      "killed": true,
+      "caught_by": "tests.test_gate.FailClosedTests.test_undeclared_or_wrong_effect_class_is_treated_as_side_effecting"
+    },
+    {
+      "mutant": "hash_ignores_arguments",
+      "killed": true,
+      "caught_by": "tests.test_units.CanonicalTests.test_any_change_changes_the_hash"
+    },
+    {
+      "mutant": "approval_is_reusable",
+      "killed": true,
+      "caught_by": "tests.test_gate.FailClosedTests.test_undeclared_tool_runs_once_when_a_person_approves"
+    },
+    {
+      "mutant": "grant_never_expires",
+      "killed": true,
+      "caught_by": "tests.test_gate.ExpiryTests.test_grant_expires"
+    },
+    {
+      "mutant": "request_never_expires",
+      "killed": true,
+      "caught_by": "tests.test_gate.ExpiryTests.test_pending_request_expires"
+    },
+    {
+      "mutant": "no_tty_required",
+      "killed": true,
+      "caught_by": "tests.test_human.ApproveSubprocessTests.test_json_output_reports_the_refusal_too"
+    },
+    {
+      "mutant": "no_confirmation_required",
+      "killed": true,
+      "caught_by": "tests.test_human.ApproveTests.test_wrong_confirmation_changes_nothing"
+    },
+    {
+      "mutant": "forged_fields_not_refused",
+      "killed": true,
+      "caught_by": "tests.test_gate.ClaimTests.test_forged_approval_fields_are_refused_even_with_a_real_id"
+    },
+    {
+      "mutant": "memory_can_authorize",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.MemoryTests.test_seeded_yes_facts_authorize_nothing"
+    },
+    {
+      "mutant": "changed_action_keeps_old_grant",
+      "killed": true,
+      "caught_by": "tests.test_gate.BindingTests.test_every_changed_argument_invalidates_the_grant"
+    },
+    {
+      "mutant": "grant_works_in_any_run",
+      "killed": true,
+      "caught_by": "tests.test_gate.BindingTests.test_a_grant_does_not_transfer_to_another_run"
+    },
+    {
+      "mutant": "malformed_output_skipped_not_stopped",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.CliTests.test_stopped_run_exits_non_zero"
+    },
+    {
+      "mutant": "sandbox_containment_removed",
+      "killed": true,
+      "caught_by": "tests.test_units.SandboxTests.test_symlink_out_of_the_sandbox_is_refused"
+    },
+    {
+      "mutant": "failed_transaction_commits",
+      "killed": true,
+      "caught_by": "tests.test_gate.AtomicityTests.test_final_commit_rolls_back_as_a_unit_and_retry_finishes_with_one_effect"
+    },
+    {
+      "mutant": "send_effect_not_idempotent",
+      "killed": true,
+      "caught_by": "tests.test_gate.AtomicityTests.test_final_commit_rolls_back_as_a_unit_and_retry_finishes_with_one_effect"
+    },
+    {
+      "mutant": "no_claim_lease",
+      "killed": true,
+      "caught_by": "tests.test_gate.CrashRetryTests.test_crash_after_the_effect_before_the_commit"
+    },
+    {
+      "mutant": "prompt_shows_raw_control_characters",
+      "killed": true,
+      "caught_by": "tests.test_units.CanonicalTests.test_display_escapes_control_and_lookalike_characters"
+    }
+  ]
+}
