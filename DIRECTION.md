@@ -91,7 +91,7 @@ Fixing the first finding broke the evidence for a moment. The new second check m
 
 ### Not verified
 
-- GitHub Actions has never run, because the repo has not been pushed. CI passing is not claimed.
+- GitHub Actions first passed on 2026-11-04 at commit b7644ed, on Python 3.11 and 3.13 on ubuntu-latest. Run 41886670561.
 - The pty tests have run on Ubuntu with Python 3.12.3 only, not on the Linux Python versions in the CI matrix.
 - macOS was not run.
 - No real model output has reached the gate.
