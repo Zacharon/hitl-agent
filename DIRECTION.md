@@ -59,6 +59,8 @@ Real failures from this run, in order.
 - `conin$` and `conout$` were not treated as reserved Windows names. An approved write to `conout$` failed and left its data in a temp file. Both names are now refused, and a failed write removes its temp file.
 - A line in this file said one later commit existed when there were two. Fixed.
 
+Fixing the first finding broke the evidence for a moment. The new second check made the first one redundant for the outcome, so the `request_never_expires` mutant survived (17 of 18), and the orchestrating agent's script committed that state anyway, with a README still saying 18. The next commit added a test that an expired request is never shown for confirmation, and a mutant for the new check.
+
 ## 5. Verification
 
 "Windows" is Windows 10, Python 3.11.15. "Ubuntu" is Ubuntu 24.04 under WSL, Python 3.12.3. Results are from this run.

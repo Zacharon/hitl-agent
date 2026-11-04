@@ -1,10 +1,8 @@
 {
   "baseline_passed": true,
-  "mutants_total": 18,
-  "mutants_killed": 17,
-  "survivors": [
-    "request_never_expires"
-  ],
+  "mutants_total": 19,
+  "mutants_killed": 19,
+  "survivors": [],
   "results": [
     {
       "mutant": "gate_allows_everything",
@@ -33,8 +31,13 @@
     },
     {
       "mutant": "request_never_expires",
-      "killed": false,
-      "caught_by": null
+      "killed": true,
+      "caught_by": "tests.test_human.ApproveTests.test_an_expired_request_is_never_shown_as_something_to_confirm"
+    },
+    {
+      "mutant": "late_confirmation_accepted",
+      "killed": true,
+      "caught_by": "tests.test_human.ApproveTests.test_confirmation_typed_after_the_request_expired_grants_nothing"
     },
     {
       "mutant": "no_tty_required",

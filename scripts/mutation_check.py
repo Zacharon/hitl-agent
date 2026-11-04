@@ -38,6 +38,8 @@ MUTANTS = [
      "return row.grant_expires_at is None or now >= row.grant_expires_at", "return False"),
     ("request_never_expires", "hitl_agent/human.py",
      "if clock() >= row.expires_at:", "if False:"),
+    ("late_confirmation_accepted", "hitl_agent/human.py",
+     "if now >= row.expires_at:", "if False:"),
     ("no_tty_required", "hitl_agent/human.py",
      "if not console.is_interactive():", "if False:"),
     ("no_confirmation_required", "hitl_agent/human.py",

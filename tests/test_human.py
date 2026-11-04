@@ -58,6 +58,13 @@ class ApproveTests(EnvTestCase):
         self.assertEqual(self.status(), "expired")
         self.assertEqual(outbox_files(self.env), [])
 
+    def test_an_expired_request_is_never_shown_as_something_to_confirm(self):
+        row = self.env.store.get_approval(self.approval_id)
+        self.clock.now = row.expires_at
+        console = FakeConsole(self.code + "\n")
+        self.assertFalse(self._approve(console).ok)
+        self.assertEqual(console.shown, "")
+
     def test_wrong_confirmation_changes_nothing(self):
         for answer in ("", "\n", "y\n", "yes\n", "approve\n", self.code[:-1] + "\n",
                        self.code.upper() + "x\n", self.approval_id + "\n"):
