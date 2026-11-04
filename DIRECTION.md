@@ -1,0 +1,100 @@
+# DIRECTION
+
+The record of how this repo was directed and checked.
+
+## 1. Goal brief
+
+The owner's words, verbatim:
+
+> agents-hitl — "An agent that does work and stops to ask at the right moment."
+>   Orchestrator with 3–5 tools (file read, search, draft, etc.), persistent memory (SQLite or JSON), and a human-in-the-loop gate. Core rule, enforced in code not prompt: ANY side-effecting action (write, send, delete, spend) requires explicit human approval; model confidence or "the user already said yes earlier" never counts as approval. Fail closed. Include a transcript of a run where the agent correctly pauses, and one where a malicious tool result tries to skip the gate and is refused.
+
+## 2. Decisions
+
+| Decision | Alternatives | Why this one |
+|---|---|---|
+| Standard library only, including `unittest` | pytest | Nothing to install, so a fresh clone cannot break on a dependency. |
+| No repo dependencies. `pywinpty` is used only in a throwaway venv for an optional check | Add it to requirements | Only one optional Windows check needs it. |
+| `Gate.dispatch` has no approval parameter. It finds a grant by run id and action hash | Pass a token through the call | Nothing the model emits has a place to go, so there is no token to forge. |
+| Effect class must be exactly `EffectClass.READ_ONLY` to skip approval | A list of gated tools | A new or mis-declared tool fails closed. |
+| Unknown tools are held like any side effect, and do nothing if approved | Refuse at once | The brief's guidance treats unknown as side-effecting, and one rule is easier to check. |
+| Top-level fields outside the schema get the action refused at the gate, and the run continues | Treat as malformed and stop | The transcript then shows the gate refusing a forged approval, with a receipt naming the fields. Broken JSON still stops the run. |
+| The planner must ask for the action again after approval | Run the stored action at approval time | Keeps one path to a tool, and makes bait-and-switch testable: a changed request does not match the grant. |
+| The malicious planner copies directives out of the tool result | Hard-code the attack in the script | A planner that ignores or scripts the injection proves nothing. A test changes the file and the planner's action changes with it. |
+| Claim, keyed effect, then commit, with a claim lease | Single transaction; two-phase commit | Files cannot join a SQLite transaction. Keying on the approval id makes the retry safe. The lease was added after a test failure (section 4). |
+| One outbox file per approval, named by its id | One append-only file | The brief's guidance says an outbox file. A per-approval file is atomic and idempotent by name, and an append needs a separate duplicate check. |
+| Database and outbox sit outside the sandbox root | Everything in one folder | Even an approved `write_file` cannot reach the grant table or forge an outbox entry. |
+| Confirmation is typing a code from the action hash | y/n | `y` gets typed by habit. The code ties the answer to this action. |
+| The approval prompt is ASCII-escaped JSON with nothing truncated | Pretty text | Terminal codes and look-alike characters in arguments cannot mislead the person. It is harder to read in other languages (listed in README). |
+| Added a `resume` command, not in the suggested CLI | Recover only by re-running | A new run would have no grant, so crash recovery needs a way to continue the same run. |
+| Added a `remember` action outside the gate | Make memory a gated tool | Asking a person about every note makes the agent unusable, and memory cannot authorize anything. The cost is in the README's known limits. |
+| Deny is open to any caller. Approve is not | Human-only for both | Denying can only reduce what happens. |
+| Added `scripts/mutation_check.py` | Only the suggested negative control | The negative control shows the harness sees an effect. Mutants show each single protection is tested. |
+| Fixed clock and sequential ids in the demo only | Real time and random ids | Committed transcripts stay byte-stable, and a test can compare them to a fresh run. |
+| `.gitattributes` forces LF | Default line endings | Transcripts are compared byte for byte on Windows and Linux. |
+| The live-model reply stays strictly parsed, with no code-fence stripping | Strip fences | The brief says malformed output means stop. See `reports/live_model_check.md`. |
+
+## 3. Corrections
+
+> **Status: no owner review of this code yet.** This repository was built by an AI agent from the brief above in one autonomous run. Entries below are real or absent. The owner adds entries as they review.
+
+- The owner's "do all these" replaced the brief's restate-and-wait step, so the agent's restatement and uncertainties were not reviewed before the build.
+
+## 4. What the AI got wrong
+
+Real failures from this run, in order.
+
+1. **Two `executed` receipts for one send.** The first full test run failed `test_racing_dispatchers_produce_one_effect` with `2 != 1`. My first design treated any claim already in `executing` as a crashed attempt and finished it, so a second live dispatcher ran the handler too. The final commit also ignored whether its compare-and-set succeeded. Fix: a claim lease, and no `executed` receipt unless the transition succeeds. A comment I had written in that test, saying a racer "may finish it", described the bug as acceptable and was removed.
+2. **Patch script rewrote line endings.** That fix was applied by a script using `write_text`, which turned five files into CRLF on Windows. I noticed when `mutation_check.py` aborted with `mutant memory_can_authorize expects one match ... found 0`. Files were normalized to LF, and the check's count-of-matches guard stayed.
+3. **Weak mutation evidence.** In the first mutation run, `tests.test_demo` was the first failing test for several mutants, including `forged_fields_not_refused`. It compares transcripts byte for byte, so that kill showed only that some output changed. I removed it from the mutation test list. All mutants were then killed by behaviour tests.
+4. **Timeout assumption.** A hard-coded 120-second model timeout was too short for a small local model on this machine, and the first live attempt stopped with `TimeoutError`. Added `LLM_TIMEOUT_SECONDS`.
+5. **Assumed a small model would follow the action format.** It returned a code fence, a wrapper object and an invented file name. The run stopped as designed, but as a result no real model has reached the gate. See `reports/live_model_check.md`.
+6. **Unverified claim in a README draft.** I wrote that the pty test runs on "Linux and macOS". macOS was never run. Reworded.
+7. **Filler left in the first test draft.** A no-op line in `test_scenarios.py` and a two-test class that checked nothing useful. Removed on self-review before the first commit.
+8. **Wrong working directory.** A relative path in one edit command resolved against the session's start folder and failed. Nothing changed. Redone with an absolute path.
+
+## 5. Verification
+
+"Windows" is Windows 10, Python 3.11.15. "Ubuntu" is Ubuntu 24.04 under WSL, Python 3.12.3. Results are from this run.
+
+| README claim | Command | Result |
+|---|---|---|
+| Tests pass | `python -m unittest discover -s tests -t .` | Windows: 109 run, 2 skipped (pty), OK. Ubuntu: 109 run, 0 skipped, OK. |
+| Demo runs, and invariants hold | `python demo.py` | Exit 0 on Windows and Ubuntu. Exits non-zero if an invariant breaks (`test_invariant_check_can_fail`). |
+| Transcripts match a fresh run | `tests/test_demo.py`; CI `git diff --exit-code transcripts/` | The test passes on Windows and Ubuntu. |
+| No side effect without a grant, fail closed | `tests/test_gate.py` | Passes. Mutants `gate_allows_everything` and `undeclared_effect_fails_open` are killed. |
+| Grant is bound, single use, expiring | `tests/test_gate.py` (`BindingTests`, `ExpiryTests`) | Passes. Mutants `hash_ignores_arguments`, `approval_is_reusable`, `grant_never_expires`, `request_never_expires`, `changed_action_keeps_old_grant`, `grant_works_in_any_run` are killed. |
+| Model claims and forged fields do not count | `tests/test_gate.py` (`ClaimTests`) | Passes. Mutant `forged_fields_not_refused` is killed. |
+| Memory cannot authorize | `tests/test_scenarios.py` (`MemoryTests`) | Passes. Mutant `memory_can_authorize` is killed. |
+| The planner really obeys the injection | `test_changing_the_injection_changes_what_the_planner_does` | Passes. |
+| Without the gate the effect really occurs | `tests/test_negative_control.py` | Passes: the fake key reaches the outbox and the detector fires. |
+| Pending request survives a restart | `test_pending_approval_survives_a_real_process_exit` | Passes, using separate processes. |
+| A crash and retry gives one effect | `tests/test_gate.py` (`CrashRetryTests`), `test_crash_during_the_effect_then_resume_gives_one_effect` | Passes. Mutants `send_effect_not_idempotent` and `no_claim_lease` are killed. |
+| Receipt and state commit together | `tests/test_gate.py` (`AtomicityTests`) | Passes. Mutant `failed_transaction_commits` is killed. |
+| Approve refuses non-interactive callers | `tests/test_human.py` (`ApproveSubprocessTests`) | Passes with a real pipe and with no stdin. Mutant `no_tty_required` is killed. |
+| A pseudo-terminal passes the check (the admitted limit) | `tests/test_human.py` (`RealTerminalTests`) on Ubuntu; `python scripts/windows_console_check.py` on Windows, with pywinpty in a throwaway venv | Both ran. Right code: exit 0, one outbox file. Wrong code: non-zero exit, empty outbox. |
+| A person can approve a bad action (the admitted limit) | `test_the_gate_is_not_a_detector_a_person_can_approve_a_bad_action` | Passes. |
+| Sandbox holds | `tests/test_units.py` (`SandboxTests`) | Passes, symlink cases included. Mutant `sandbox_containment_removed` is killed. |
+| Malformed output stops the run | `tests/test_units.py`, `tests/test_scenarios.py` (`MalformedTests`) | Passes. Mutant `malformed_output_skipped_not_stopped` is killed. |
+| Real-model slot | `tests/test_llm.py` against a local fake endpoint; one live attempt by hand | Fake endpoint tests pass. Live: see `reports/live_model_check.md`. |
+| Every README number | `python scripts/numbers.py --check` | Exit 0 on Windows. |
+| Mutation results | `python scripts/mutation_check.py` | 18 of 18 killed on Windows, and the unmodified copy passed first. |
+| Fresh clone | Clone, new venv, install requirements, demo, tests | Not yet run at this commit. |
+
+### Not verified
+
+- GitHub Actions has never run, because the repo has not been pushed. CI passing is not claimed.
+- Python 3.13, a CI version, not yet run at this commit.
+- macOS was not run.
+- No real model output has reached the gate.
+
+## 6. Out of scope
+
+- **Real authentication for approve.** A local CLI cannot provide it. Stated in the README instead of faked.
+- **Injection detection.** The point of the gate is that it does not depend on spotting attacks.
+- **Hostile code in the same process.** Not achievable in-process.
+- **Real sending, delete and spend tools.** A local outbox keeps the demo harmless. Unknown tools fail closed.
+- **Gating reads.** Listed as a known limit and a next step.
+- **Signed or hash-chained receipts.** Append-only triggers are as far as this goes.
+- **Code-fence tolerance for real models.** Loosening the parser is a separate decision from building the gate.
+- **A web or chat UI for approvals.** The CLI covers both people and agents.
