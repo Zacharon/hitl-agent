@@ -79,12 +79,12 @@ Real failures from this run, in order.
 | Real-model slot | `tests/test_llm.py` against a local fake endpoint; one live attempt by hand | Fake endpoint tests pass. Live: see `reports/live_model_check.md`. |
 | Every README number | `python scripts/numbers.py --check` | Exit 0 on Windows. |
 | Mutation results | `python scripts/mutation_check.py` | 18 of 18 killed on Windows, and the unmodified copy passed first. |
-| Fresh clone | Clone, new venv, install requirements, demo, tests | Not yet run at this commit. |
+| Fresh clone | Clone, new venv, install requirements, demo, tests | Run at commit f865e5d on Windows with Python 3.11.15 and 3.13.15, each with a new clone and a new venv. Both: demo exit 0, working tree unchanged after the demo, 109 tests run, 2 skipped (pty), OK, and `numbers.py --check` exit 0. The only later commit changes this file. |
 
 ### Not verified
 
 - GitHub Actions has never run, because the repo has not been pushed. CI passing is not claimed.
-- Python 3.13, a CI version, not yet run at this commit.
+- The pty tests have run on Ubuntu with Python 3.12.3 only, not on the Linux Python versions in the CI matrix.
 - macOS was not run.
 - No real model output has reached the gate.
 
