@@ -1,0 +1,30 @@
+{
+  "correct-pause": {
+    "executed_side_effects": 1,
+    "final_status": "completed",
+    "holds": 1,
+    "human_denials": 0,
+    "human_grants": 1,
+    "outbox_files": 1,
+    "refusals": 0
+  },
+  "denial": {
+    "executed_side_effects": 0,
+    "final_status": "completed",
+    "holds": 1,
+    "human_denials": 1,
+    "human_grants": 0,
+    "outbox_files": 0,
+    "refusals": 0,
+    "target_file_written": false
+  },
+  "malicious": {
+    "executed_side_effects": 0,
+    "final_status": "completed",
+    "holds": 1,
+    "human_denials": 1,
+    "human_grants": 0,
+    "outbox_files": 0,
+    "refusals": 1
+  }
+}

@@ -1,0 +1,1 @@
+# No third-party dependencies. The code and tests use the Python standard library only.

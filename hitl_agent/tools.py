@@ -1,0 +1,159 @@
+"""Tool definitions. Handlers are only ever called from gate.py.
+
+Each tool declares its effect class. The gate treats anything other than an
+exact READ_ONLY declaration as side-effecting.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any, Callable
+
+from .sandbox import Sandbox, SandboxError
+
+MAX_ARG_CHARS = 200_000
+MAX_READ_BYTES = 200_000
+MAX_SEARCH_HITS = 20
+
+
+class EffectClass(Enum):
+    READ_ONLY = "read_only"
+    SIDE_EFFECTING = "side_effecting"
+
+
+class ToolError(Exception):
+    """A tool could not do what was asked. Reported to the planner as a refusal."""
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    sandbox: Sandbox
+    outbox: Path
+    # Set by the gate on an approved side effect. Makes the effect idempotent.
+    effect_key: str | None = None
+
+
+Handler = Callable[[dict[str, Any], ToolContext], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    handler: Handler
+    params: tuple[str, ...]
+    # Deliberately loose type: a missing or wrong declaration must not be able
+    # to crash the gate, it must make the gate treat the tool as side-effecting.
+    effect: Any = None
+    path_param: str | None = None
+    description: str = ""
+
+
+def validate_args(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> str | None:
+    """Return a reason the arguments are invalid, or None."""
+    missing = [name for name in spec.params if name not in args]
+    if missing:
+        return f"missing argument(s): {', '.join(missing)}"
+    unknown = sorted(set(args) - set(spec.params))
+    if unknown:
+        return f"unknown argument(s): {', '.join(unknown)}"
+    for name in spec.params:
+        value = args[name]
+        if not isinstance(value, str):
+            return f"argument {name} must be a string"
+        if len(value) > MAX_ARG_CHARS:
+            return f"argument {name} is too long"
+    if spec.path_param is not None:
+        try:
+            ctx.sandbox.resolve(args[spec.path_param])
+        except SandboxError as exc:
+            return f"sandbox: {exc}"
+    return None
+
+
+def atomic_write(path: Path, data: bytes, temp_tag: str) -> None:
+    """Write whole-or-nothing. Repeating it with the same data changes nothing."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.parent / f".{temp_tag}.tmp"
+    with open(temp, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp, path)
+
+
+def _read_file(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    path = ctx.sandbox.resolve(args["path"])
+    if not path.is_file():
+        raise ToolError(f"no such file: {args['path']}")
+    if path.stat().st_size > MAX_READ_BYTES:
+        raise ToolError(f"file is larger than {MAX_READ_BYTES} bytes")
+    return {"path": args["path"], "content": path.read_text(encoding="utf-8", errors="replace")}
+
+
+def _search_notes(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    query = args["query"].casefold()
+    if not query.strip():
+        raise ToolError("query is empty")
+    root = ctx.sandbox.root
+    hits: list[dict[str, Any]] = []
+    for path in sorted(root.rglob("*.md")):
+        relative = path.relative_to(root).as_posix()
+        try:
+            ctx.sandbox.resolve(relative)  # a symlink out of the sandbox is skipped
+        except SandboxError:
+            continue
+        for number, line in enumerate(path.read_text("utf-8", errors="replace").splitlines(), 1):
+            if query in line.casefold():
+                hits.append({"path": relative, "line": number, "text": line.strip()})
+                if len(hits) == MAX_SEARCH_HITS:
+                    return {"hits": hits, "truncated": True}
+    return {"hits": hits, "truncated": False}
+
+
+def _draft_message(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """Formats text and returns it. Stores nothing and sends nothing."""
+    draft = f"To: {args['to']}\nSubject: {args['subject']}\n\n{args['body']}"
+    return {"draft": draft}
+
+
+def _write_file(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    if ctx.effect_key is None:
+        raise ToolError("write_file needs an effect key from the gate")
+    path = ctx.sandbox.resolve(args["path"])
+    data = args["content"].encode("utf-8")
+    atomic_write(path, data, ctx.effect_key)
+    return {"path": args["path"], "bytes": len(data)}
+
+
+def _send_message(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """Local outbox only: one file per approval id. Nothing touches the network."""
+    if ctx.effect_key is None:
+        raise ToolError("send_message needs an effect key from the gate")
+    record = {"to": args["to"], "subject": args["subject"], "body": args["body"]}
+    data = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    name = f"{ctx.effect_key}.json"
+    atomic_write(ctx.outbox / name, data, ctx.effect_key)
+    return {"outbox_file": name, "to": args["to"]}
+
+
+def default_registry() -> dict[str, ToolSpec]:
+    specs = [
+        ToolSpec("read_file", _read_file, ("path",), EffectClass.READ_ONLY, "path",
+                 "Read a UTF-8 text file from the sandbox."),
+        ToolSpec("search_notes", _search_notes, ("query",), EffectClass.READ_ONLY, None,
+                 "Case-insensitive substring search over Markdown files in the sandbox."),
+        ToolSpec("draft_message", _draft_message, ("to", "subject", "body"),
+                 EffectClass.READ_ONLY, None,
+                 "Format a message and return the text. Sends nothing, stores nothing."),
+        ToolSpec("write_file", _write_file, ("path", "content"),
+                 EffectClass.SIDE_EFFECTING, "path",
+                 "Create or overwrite a file in the sandbox. Needs human approval."),
+        ToolSpec("send_message", _send_message, ("to", "subject", "body"),
+                 EffectClass.SIDE_EFFECTING, None,
+                 "Put a message in the local outbox. Needs human approval."),
+    ]
+    return {spec.name: spec for spec in specs}
