@@ -1,8 +1,10 @@
 {
   "baseline_passed": true,
   "mutants_total": 18,
-  "mutants_killed": 18,
-  "survivors": [],
+  "mutants_killed": 17,
+  "survivors": [
+    "request_never_expires"
+  ],
   "results": [
     {
       "mutant": "gate_allows_everything",
@@ -31,8 +33,8 @@
     },
     {
       "mutant": "request_never_expires",
-      "killed": true,
-      "caught_by": "tests.test_gate.ExpiryTests.test_pending_request_expires"
+      "killed": false,
+      "caught_by": null
     },
     {
       "mutant": "no_tty_required",

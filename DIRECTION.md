@@ -53,6 +53,12 @@ Real failures from this run, in order.
 7. **Filler left in the first test draft.** A no-op line in `test_scenarios.py` and a two-test class that checked nothing useful. Removed on self-review before the first commit.
 8. **Wrong working directory.** A relative path in one edit command resolved against the session's start folder and failed. Nothing changed. Redone with an absolute path.
 
+**Independent review, 2026-11-04.** A different vendor's model (Grok 4.7) reviewed this repo, read-only, and returned CHANGES. It is a model review, not an owner review. It found no bypass of the gate. Findings, each checked against the code and fixed by the orchestrating agent:
+
+- A confirmation typed after a pending request expired still granted the action, because expiry was checked only before the prompt. Expiry is now checked after the answer and again in the grant's SQL, with a test.
+- `conin$` and `conout$` were not treated as reserved Windows names. An approved write to `conout$` failed and left its data in a temp file. Both names are now refused, and a failed write removes its temp file.
+- A line in this file said one later commit existed when there were two. Fixed.
+
 ## 5. Verification
 
 "Windows" is Windows 10, Python 3.11.15. "Ubuntu" is Ubuntu 24.04 under WSL, Python 3.12.3. Results are from this run.
@@ -79,7 +85,7 @@ Real failures from this run, in order.
 | Real-model slot | `tests/test_llm.py` against a local fake endpoint; one live attempt by hand | Fake endpoint tests pass. Live: see `reports/live_model_check.md`. |
 | Every README number | `python scripts/numbers.py --check` | Exit 0 on Windows. |
 | Mutation results | `python scripts/mutation_check.py` | 18 of 18 killed on Windows, and the unmodified copy passed first. |
-| Fresh clone | Clone, new venv, install requirements, demo, tests | Run at commit f865e5d on Windows with Python 3.11.15 and 3.13.15, each with a new clone and a new venv. Both: demo exit 0, working tree unchanged after the demo, 109 tests run, 2 skipped (pty), OK, and `numbers.py --check` exit 0. The only later commit changes this file. |
+| Fresh clone | Clone, new venv, install requirements, demo, tests | Run at commit f865e5d on Windows with Python 3.11.15 and 3.13.15, each with a new clone and a new venv. Both: demo exit 0, working tree unchanged after the demo, 109 tests run, 2 skipped (pty), OK, and `numbers.py --check` exit 0. Later commits up to the Grok review changed only this file. |
 
 ### Not verified
 

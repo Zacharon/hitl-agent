@@ -44,6 +44,20 @@ class ApproveTests(EnvTestCase):
         self.assertEqual(console.shown, "")
         self.assertEqual(self.env.store.receipts(self.run_id)[-1]["outcome"], "approve_refused_no_tty")
 
+    def test_confirmation_typed_after_the_request_expired_grants_nothing(self):
+        row = self.env.store.get_approval(self.approval_id)
+        test = self
+
+        class LateConsole(FakeConsole):
+            def readline(self):
+                test.clock.now = row.expires_at + 5
+                return test.code + "\n"
+
+        decision = self._approve(LateConsole())
+        self.assertFalse(decision.ok)
+        self.assertEqual(self.status(), "expired")
+        self.assertEqual(outbox_files(self.env), [])
+
     def test_wrong_confirmation_changes_nothing(self):
         for answer in ("", "\n", "y\n", "yes\n", "approve\n", self.code[:-1] + "\n",
                        self.code.upper() + "x\n", self.approval_id + "\n"):

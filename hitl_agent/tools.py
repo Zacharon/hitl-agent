@@ -78,11 +78,15 @@ def atomic_write(path: Path, data: bytes, temp_tag: str) -> None:
     """Write whole-or-nothing. Repeating it with the same data changes nothing."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.parent / f".{temp_tag}.tmp"
-    with open(temp, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temp, path)
+    try:
+        with open(temp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except OSError:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def _read_file(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:

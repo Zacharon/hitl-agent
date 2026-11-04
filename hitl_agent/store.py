@@ -280,8 +280,9 @@ class Store:
         """Grant a pending approval for exactly the hash the person confirmed."""
         cursor = self.conn.execute(
             "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?,"
-            " grant_expires_at = ? WHERE id = ? AND status = 'pending' AND action_hash = ?",
-            (now, decided_by, grant_expires_at, approval_id, action_hash),
+            " grant_expires_at = ? WHERE id = ? AND status = 'pending' AND action_hash = ?"
+            " AND expires_at > ?",
+            (now, decided_by, grant_expires_at, approval_id, action_hash, now),
         )
         return cursor.rowcount == 1
 

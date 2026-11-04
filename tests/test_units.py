@@ -97,7 +97,7 @@ class SandboxTests(unittest.TestCase):
             "", "   ", ".", "..", "../x", "a/../../x", "a/..", "..\\x", "a\\..\\..\\x",
             "/etc/passwd", "\\windows\\system32", "\\\\server\\share\\x", "//server/share/x",
             "C:\\windows\\win.ini", "C:/windows/win.ini", "C:x", "file.txt:stream",
-            "a\x00b", "CON", "nul.txt", "d/COM1", "LPT9.log", "x" * 300, "a. ", "dir./x",
+            "a\x00b", "CON", "nul.txt", "d/COM1", "LPT9.log", "x" * 300, "a. ", "dir./x", "conout$", "CONIN$", "conin$.txt",
         ]
         for path in cases:
             with self.subTest(path[:30]):

@@ -111,6 +111,12 @@ def approve_interactive(
         return refuse("approve_refused_bad_confirmation", "confirmation did not match; nothing changed")
 
     now = clock()
+    if now >= row.expires_at:
+        # The person may have left the prompt open past the request's expiry.
+        with store.tx():
+            store.transition(row.id, ("pending",), "expired")
+            _refusal_receipt(store, now, row, approval_id, "approval_expired", "request expired at the prompt")
+        return Decision(False, approval_id, row.run_id, "expired", "this request expired while waiting")
     with store.tx():
         granted = store.human_grant(
             row.id, row.action_hash, GRANTED_BY, now, now + GRANT_TTL_SECONDS
