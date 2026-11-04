@@ -67,7 +67,7 @@ Fixing the first finding broke the evidence for a moment. The new second check m
 
 | README claim | Command | Result |
 |---|---|---|
-| Tests pass | `python -m unittest discover -s tests -t .` | Windows: 109 run, 2 skipped (pty), OK. Ubuntu: 109 run, 0 skipped, OK. |
+| Tests pass | `python -m unittest discover -s tests -t .` | Windows: 111 run, 2 skipped (pty), OK. Ubuntu under WSL: 111 run, 0 skipped, OK. |
 | Demo runs, and invariants hold | `python demo.py` | Exit 0 on Windows and Ubuntu. Exits non-zero if an invariant breaks (`test_invariant_check_can_fail`). |
 | Transcripts match a fresh run | `tests/test_demo.py`; CI `git diff --exit-code transcripts/` | The test passes on Windows and Ubuntu. |
 | No side effect without a grant, fail closed | `tests/test_gate.py` | Passes. Mutants `gate_allows_everything` and `undeclared_effect_fails_open` are killed. |
@@ -86,7 +86,7 @@ Fixing the first finding broke the evidence for a moment. The new second check m
 | Malformed output stops the run | `tests/test_units.py`, `tests/test_scenarios.py` (`MalformedTests`) | Passes. Mutant `malformed_output_skipped_not_stopped` is killed. |
 | Real-model slot | `tests/test_llm.py` against a local fake endpoint; one live attempt by hand | Fake endpoint tests pass. Live: see `reports/live_model_check.md`. |
 | Every README number | `python scripts/numbers.py --check` | Exit 0 on Windows. |
-| Mutation results | `python scripts/mutation_check.py` | 18 of 18 killed on Windows, and the unmodified copy passed first. |
+| Mutation results | `python scripts/mutation_check.py` | 19 of 19 killed on Windows, and the unmodified copy passed first. |
 | Fresh clone | Clone, new venv, install requirements, demo, tests | Run at commit f865e5d on Windows with Python 3.11.15 and 3.13.15, each with a new clone and a new venv. Both: demo exit 0, working tree unchanged after the demo, 109 tests run, 2 skipped (pty), OK, and `numbers.py --check` exit 0. Later commits up to the Grok review changed only this file. |
 
 ### Not verified
