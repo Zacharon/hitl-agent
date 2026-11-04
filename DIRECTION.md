@@ -88,6 +88,8 @@ Real failures from this run, in order.
 - macOS was not run.
 - No real model output has reached the gate.
 
+**Linux check, 2026-11-04.** The orchestrating agent ran a clean clone on Ubuntu under WSL with Python 3.12.3: 109 tests passed, demo exit 0, committed transcripts unchanged, `scripts/numbers.py --check` passed. This is not GitHub Actions, and the CI matrix versions (3.11, 3.13) have not run on Linux.
+
 ## 6. Out of scope
 
 - **Real authentication for approve.** A local CLI cannot provide it. Stated in the README instead of faked.
