@@ -1,13 +1,26 @@
 # 60-second demo
 
-0?10s: Open docs/index.html. ?This is a local approval queue with durable SQLite state. The planner proposes; dispatch enforces.?
+0-10s: Open docs/index.html. "The model proposes; dispatch holds effects until a
+person confirms the exact action. SQLite keeps the pending request and receipt."
 
-10?25s: Expand the successful run. Point to held_for_approval before any outbox file, then the escaped source snapshot at confirmation. ?Notes and tool output can be poisoned. Matches are evidence to inspect, not trusted attribution.?
+10-25s: Point to the short source lines above the action. "An exclamation mark
+flags a stored note or tool result match. Either can carry poisoned text. A match
+is not proof of cause. The full retained snapshot has its own read-only command,
+including --json; a truncated snapshot never silently claims a source is absent."
 
-25?40s: Point to the hash confirmation, simulated grant, and executed receipt. ?A grant is for this run and exact arguments, once. This recorded terminal is simulated; the real CLI requires a TTY but does not authenticate identity.?
+25-40s: Point to the complete action, hash, confirmation, grant and receipt.
+"One grant binds this run and these arguments, once. This capture uses a simulated
+terminal. The real CLI checks for a TTY but does not authenticate identity."
 
-40?50s: Show the malicious run: forged approval refused, plain send held, denial, empty outbox. ?The gate does not detect injection; a person can still approve harm.?
+40-50s: Expand the malicious run: forged approval refused, plain send held, denial,
+empty outbox. "The gate does not detect injection. A person can approve harm."
 
-50?60s: Show README's failures and DIRECTION. ?The evidence is what broke and which checks caught it. Memory writes remain ungated pending the owner decision.?
+50-60s: Show the local-model results and DIRECTION. "Transport failures, malformed
+replies and gate attempts are separate outcomes. The written record is the proof
+of the owner's direction. Memory writes remain ungated pending the owner decision."
 
-Reproduce: `python scripts/capture_demo.py`. For an interactive terminal: `python -m hitl_agent run correct-pause`, `python -m hitl_agent pending`, then `python -m hitl_agent approve <id>`. Only a person should run approve. No real messages are sent.
+Reproduce with `python scripts/capture_demo.py`. The cast contains actual captured
+output with line-based playback timing, not recorded human keystrokes. For a real
+terminal: `python -m hitl_agent run correct-pause`, `pending`, then
+`approve <id>`. Inspect sources with `snapshot <id> [--json]`, using the same
+`--home` as the run. Only a person should run approve. No real messages are sent.

@@ -1,3 +1,8 @@
+> Historical record for commit 874054c. Its verbose display, unbounded
+> snapshots, two provenance tests and interrupted mutation run are superseded by
+> [the review implementation](implementation_review.md). Model JSON from this
+> session remains unchanged; current behavior and numbers are in the new report.
+
 # Local implementation candidate ? 2026-11-11
 
 ## Public reference comparison

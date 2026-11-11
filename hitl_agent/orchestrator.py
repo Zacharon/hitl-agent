@@ -8,6 +8,7 @@ from .actions import Finish, MalformedAction, Remember, ToolCall, parse_action
 from .canonical import summarize_args
 from .gate import HELD, IN_PROGRESS, Gate
 from .planner import Planner, PlannerError
+from .provenance import model_observation
 from .store import Store
 
 MAX_STEPS_PER_ADVANCE = 16
@@ -37,7 +38,7 @@ class Orchestrator:
                 return self._stop(run_id, "stopped_planner_error", str(exc))
 
             now = self.clock()
-            self.store.add_observation(run_id, "model_output", {"text": str(raw), "input_snapshot": context}, now)
+            self.store.add_observation(run_id, "model_output", model_observation(raw, context), now)
             try:
                 action = parse_action(raw)
             except MalformedAction as exc:

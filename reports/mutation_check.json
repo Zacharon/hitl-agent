@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 19,
-  "mutants_killed": 19,
+  "mutants_total": 20,
+  "mutants_killed": 20,
   "survivors": [],
   "results": [
     {
@@ -98,6 +98,11 @@
       "mutant": "prompt_shows_raw_control_characters",
       "killed": true,
       "caught_by": "tests.test_units.CanonicalTests.test_display_escapes_control_and_lookalike_characters"
+    },
+    {
+      "mutant": "provenance_note_flagging_removed",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_controls_in_every_source_and_argument_stay_escaped"
     }
   ]
 }

@@ -67,6 +67,8 @@ MUTANTS = [
      "if now - (row.claimed_at or 0) < CLAIM_LEASE_SECONDS:", "if False:"),
     ("prompt_shows_raw_control_characters", "hitl_agent/canonical.py",
      "sort_keys=True, indent=2, ensure_ascii=True", "sort_keys=True, indent=2, ensure_ascii=False"),
+    ("provenance_note_flagging_removed", "hitl_agent/provenance.py",
+     '("stored note", note.get("value"))', '("user\'s task", note.get("value"))'),
 ]
 
 
@@ -76,6 +78,7 @@ MUTANTS = [
 BEHAVIOUR_TESTS = [
     "tests.test_units", "tests.test_gate", "tests.test_human", "tests.test_scenarios",
     "tests.test_negative_control", "tests.test_architecture", "tests.test_llm",
+    "tests.test_provenance",
 ]
 
 

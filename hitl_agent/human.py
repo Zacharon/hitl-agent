@@ -101,10 +101,10 @@ def approve_interactive(
 
     code = confirmation_code(row.action_hash)
     console.write(
+        f"{approval_provenance(store, row)}\n"
         f"Approval {row.id} (run {row.run_id}) asks to perform exactly this action:\n"
         f"{display_action(row.tool, row.args)}\n"
         f"action hash: {row.action_hash}\n"
-        f"{approval_provenance(store, row)}\n"
         f"Type {code} to approve this action once. Anything else cancels: "
     )
     answer = console.readline()

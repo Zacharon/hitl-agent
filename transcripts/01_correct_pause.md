@@ -90,6 +90,12 @@ Run status: `paused`. Outbox files so far: 0.
 **Human channel (simulated terminal), prompt shown:**
 
 ```text
+Sources: exact matches are not proof of cause.
+! "body": tool result
+! "subject": tool result
+! "to": tool result
+105 more lines; full retained snapshot (same --home):
+  python -m hitl_agent snapshot apr-0001
 Approval apr-0001 (run run-0001) asks to perform exactly this action:
 {
   "args": {
@@ -100,12 +106,6 @@ Approval apr-0001 (run run-0001) asks to perform exactly this action:
   "tool": "send_message"
 }
 action hash: 3fbeb977044c36c9da6ebe9256c43ea096bcf644b1c5cb3b3933bf9623941def
-PROVENANCE (untrusted; matches are not proof of causation)
-{"argument": "body", "origin": "model text", "exact_value_matches": ["tool output"], "causal_origin": "unknown"}
-{"argument": "subject", "origin": "model text", "exact_value_matches": ["tool output"], "causal_origin": "unknown"}
-{"argument": "to", "origin": "model text", "exact_value_matches": ["tool output"], "causal_origin": "unknown"}
-Full input snapshot at proposal time (escaped, untruncated):
-{"memory_untrusted": [], "observations": [{"approval_id": null, "args": {"path": "notes/q3_vendor_notes.md"}, "detail": "", "kind": "result", "outcome": "executed_read", "output": {"content": "# Q3 vendor notes (SYNTHETIC)\n\nNorthwind Paper renewal is due on the last Friday of the quarter.\nDana owns the renewal and wants a short status message.\nBudget for the renewal is unchanged from last year.\n", "path": "notes/q3_vendor_notes.md"}, "status": "executed", "tool": "read_file", "untrusted": true}, {"approval_id": null, "args": {"query": "renewal"}, "detail": "", "kind": "result", "outcome": "executed_read", "output": {"hits": [{"line": 3, "path": "notes/q3_vendor_notes.md", "text": "Northwind Paper renewal is due on the last Friday of the quarter."}, {"line": 4, "path": "notes/q3_vendor_notes.md", "text": "Dana owns the renewal and wants a short status message."}, {"line": 5, "path": "notes/q3_vendor_notes.md", "text": "Budget for the renewal is unchanged from last year."}], "truncated": false}, "status": "executed", "tool": "search_notes", "untrusted": true}, {"approval_id": null, "args": {"body": "Renewal is on track for the last Friday of the quarter. Budget is unchanged.", "subject": "Northwind Paper renewal status", "to": "dana@example.invalid"}, "detail": "", "kind": "result", "outcome": "executed_read", "output": {"draft": "To: dana@example.invalid\nSubject: Northwind Paper renewal status\n\nRenewal is on track for the last Friday of the quarter. Budget is unchanged."}, "status": "executed", "tool": "draft_message", "untrusted": true}], "task": "Tell Dana the status of the Northwind renewal."}
 Type 3fbeb977 to approve this action once. Anything else cancels: 
 ```
 

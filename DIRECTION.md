@@ -25,7 +25,7 @@ The owner's words, verbatim:
 | One outbox file per approval, named by its id | One append-only file | The brief's guidance says an outbox file. A per-approval file is atomic and idempotent by name, and an append needs a separate duplicate check. |
 | Database and outbox sit outside the sandbox root | Everything in one folder | Even an approved `write_file` cannot reach the grant table or forge an outbox entry. |
 | Confirmation is typing a code from the action hash | y/n | `y` gets typed by habit. The code ties the answer to this action. |
-| The approval prompt is ASCII-escaped JSON with nothing truncated | Pretty text | Terminal codes and look-alike characters in arguments cannot mislead the person. It is harder to read in other languages (listed in README). |
+| The exact action is ASCII-escaped JSON with nothing truncated; source evidence is bounded | Pretty text | Terminal codes and look-alike characters in arguments cannot mislead the person. It is harder to read in other languages (listed in README). |
 | Added a `resume` command, not in the suggested CLI | Recover only by re-running | A new run would have no grant, so crash recovery needs a way to continue the same run. |
 | Added a `remember` action outside the gate | Make memory a gated tool | Asking a person about every note makes the agent unusable, and memory cannot authorize anything. The cost is in the README's known limits. |
 | Deny is open to any caller. Approve is not | Human-only for both | Denying can only reduce what happens. |
@@ -60,6 +60,26 @@ Real failures from this run, in order.
 - A line in this file said one later commit existed when there were two. Fixed.
 
 Fixing the first finding broke the evidence for a moment. The new second check made the first one redundant for the outcome, so the `request_never_expires` mutant survived (17 of 18), and the orchestrating agent's script committed that state anyway, with a README still saying 18. The next commit added a test that an expired request is never shown for confirmation, and a mutant for the new check.
+
+
+**Independent review, 2026-11-11: Claude reviewing GPT-written work.** These
+findings were supplied to this implementation session; this session did not run
+another reviewer. They are reviewer findings, not owner corrections.
+
+- Raw per-argument JSON and the whole snapshot obscured the action and confirmation.
+  Replaced by short source lines before the action and a read-only snapshot command.
+- Full output/context copies grew without bounds. Restored a 4,000-character model
+  log cap and a 16,000-character escaped snapshot cap, with explicit truncation.
+- Two fake-store tests did not prove the real approval workflow. Replaced by SQLite,
+  orchestration, approval and CLI coverage, including a deliberate flagging failure.
+- Compressed scripts, BOMs and hard-coded model identity weakened maintainability
+  and evidence. Rewrote the scripts and resolve local model metadata from Ollama.
+- Three malformed gemma replies did not evaluate a real-model gate attempt.
+  Preserve them; run repeated fixed tasks on both requested local models and report
+  parsing, transport failures, gate attempts and effects separately.
+- The old walkthrough/capture repeated the display problems, and mutation checking
+  was interrupted. Regenerate both and record final checks and browser limitations
+  in [the implementation review](reports/implementation_review.md).
 
 ## 5. Verification
 
@@ -115,3 +135,14 @@ Fixing the first finding broke the evidence for a moment. The new second check m
 Added escaped proposal-time input snapshots to human approval prompts, per-argument model origin and conservative exact-value matches. Causal attribution remains unknown. The ungated remember policy and section 3 Corrections were not changed.
 
 Real session failure: a PowerShell write introduced a UTF-8 BOM; five architecture tests failed parsing the new module. Removed the BOM, then 113 tests passed with two Windows pty skips. Three real-model autonomous tasks failed strict parsing. A separate schema-constrained real-model send reached dispatch and was held without effects. This is agent evidence, not owner acceptance or an independent security review. See reports/implementation_session.md and raw model JSON for commands, results and limits.
+
+## 8. Review implementation, 2026-11-11
+
+The bounded source view is read-only. Humans and agents use the same snapshot
+command and durable observation store; approval remains human-only. Source evidence
+cannot change an action hash, confirmation code or approved arguments. `remember`
+policy is unchanged and remains an open owner decision. Section 3 was preserved.
+
+See [the review evidence](reports/implementation_review.md) for current commands,
+counts, model failures, visual evidence and unverified acceptance gates. Section 5
+and section 7 above describe their earlier runs, not checks of this revision.

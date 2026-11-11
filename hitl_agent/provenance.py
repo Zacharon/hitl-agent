@@ -1,21 +1,125 @@
-"""Conservative source display, never an authorization signal."""
+"""Bounded, conservative source evidence. Never an authorization signal."""
+
+from __future__ import annotations
+
 import json
+from typing import Any, Iterator
+
+from .store import Approval, Store
+
+MODEL_TEXT_LIMIT = 4_000
+SNAPSHOT_LIMIT = 16_000
+ARGUMENT_LINES = 3
 
 
-def approval_provenance(store, row):
-    observations = store.observations(row.run_id)
-    outputs = [o for o in observations if o['kind'] == 'model_output']
-    snapshot = outputs[-1].get('input_snapshot') if outputs else None
-    lines = ['PROVENANCE (untrusted; matches are not proof of causation)']
-    if snapshot is None:
-        return '\n'.join(lines + ['Source snapshot unavailable (legacy or direct dispatch).'])
-    sources = [('user input', snapshot['task'])]
-    sources += [('stored note', n) for n in snapshot['memory_untrusted']]
-    sources += [('tool output', o) for o in snapshot['observations'] if o['kind'] == 'result']
-    for key, value in row.args.items():
-        needle = value if isinstance(value, str) else json.dumps(value, sort_keys=True)
-        matches = [label for label, data in sources if needle and needle in (data if isinstance(data, str) else json.dumps(data, sort_keys=True))]
-        lines.append(json.dumps({'argument': key, 'origin': 'model text', 'exact_value_matches': sorted(set(matches)), 'causal_origin': 'unknown'}, ensure_ascii=True))
-    lines.append('Full input snapshot at proposal time (escaped, untruncated):')
-    lines.append(json.dumps(snapshot, sort_keys=True, ensure_ascii=True))
-    return '\n'.join(lines)
+def model_observation(raw: Any, context: dict[str, Any]) -> dict[str, Any]:
+    """Bound diagnostic copies without changing planner input or parsed output.
+
+    Limits count ASCII JSON characters for the snapshot and characters for raw
+    text. A partial JSON snapshot is a preview only: never search it for matches.
+    This caps additional per-step storage, not the lifetime of the database.
+    """
+    text = str(raw)
+    encoded = json.dumps(context, sort_keys=True, ensure_ascii=True)
+    truncated = len(encoded) > SNAPSHOT_LIMIT
+    return {
+        "text": text[:MODEL_TEXT_LIMIT],
+        "text_truncated": len(text) > MODEL_TEXT_LIMIT,
+        "text_original_chars": len(text),
+        "input_snapshot": None if truncated else context,
+        "snapshot_preview": encoded[:SNAPSHOT_LIMIT] if truncated else None,
+        "snapshot_truncated": truncated,
+        "snapshot_original_chars": len(encoded),
+    }
+
+
+def _proposal_output(store: Store, row: Approval) -> dict[str, Any]:
+    """Use the model turn that first held this request, never a later turn."""
+    previous: dict[str, Any] = {}
+    for observation in store.observations(row.run_id):
+        if observation["kind"] == "model_output":
+            previous = observation
+        elif (observation.get("approval_id") == row.id
+              and observation.get("outcome") == "held_for_approval"):
+            return previous
+    return {}
+
+
+def _values(data: Any) -> Iterator[Any]:
+    """Search values, not JSON keys or formatting artifacts."""
+    yield data
+    if isinstance(data, dict):
+        for value in data.values():
+            yield from _values(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _values(value)
+
+
+def _matches(value: Any, source: Any) -> bool:
+    if value == "":
+        return False
+    return any(
+        (value in candidate if isinstance(value, str) and isinstance(candidate, str)
+         else type(value) is type(candidate) and value == candidate)
+        for candidate in _values(source)
+    )
+
+
+def snapshot_view(store: Store, row: Approval) -> dict[str, Any]:
+    """Read-only shared data for the terminal and JSON snapshot command."""
+    output = _proposal_output(store, row)
+    snapshot = output.get("input_snapshot")
+    truncated = output.get("snapshot_truncated", False)
+    sources = []
+    if snapshot is not None and not truncated:
+        sources = [("user's task", snapshot.get("task", ""))]
+        sources += [("stored note", note.get("value"))
+                    for note in snapshot.get("memory_untrusted", [])]
+        sources += [("tool result", item.get("output"))
+                    for item in snapshot.get("observations", [])
+                    if item.get("kind") == "result"]
+    arguments = []
+    for key, value in sorted(row.args.items()):
+        matches = sorted({label for label, source in sources if _matches(value, source)})
+        status = ("truncated; origin unknown" if truncated else
+                  "snapshot unavailable; origin unknown" if snapshot is None else
+                  "empty value; origin unknown" if value == "" else
+                  "exact match" if matches else "model only (no source match)")
+        arguments.append({"argument": key, "matches": matches, "status": status,
+                          "untrusted_match": bool({"stored note", "tool result"} & set(matches))})
+    return {
+        "approval_id": row.id,
+        "snapshot_status": "truncated" if truncated else "available" if snapshot is not None else "unavailable",
+        "snapshot": snapshot,
+        "snapshot_preview": output.get("snapshot_preview"),
+        "snapshot_original_chars": output.get("snapshot_original_chars"),
+        "model_text_truncated": output.get("text_truncated", False),
+        "arguments": arguments,
+        "caution": "Exact matches are not proof of cause; transformations remain unknown.",
+    }
+
+
+def snapshot_text(view: dict[str, Any]) -> str:
+    """Escape every source for terminal inspection."""
+    return json.dumps(view, indent=2, sort_keys=True, ensure_ascii=True)
+
+
+def approval_provenance(store: Store, row: Approval) -> str:
+    """A small warning block before the complete exact action."""
+    view = snapshot_view(store, row)
+    lines = ["Sources: exact matches are not proof of cause."]
+    if view["snapshot_status"] != "available":
+        lines.append(f"Snapshot {view['snapshot_status']}; source absence cannot be checked.")
+    for item in view["arguments"][:ARGUMENT_LINES]:
+        key = json.dumps(item["argument"], ensure_ascii=True)
+        key = key if len(key) <= 20 else key[:17] + "..."
+        label = ", ".join(item["matches"]) or item["status"]
+        line = f"{'! ' if item['untrusted_match'] else '  '}{key}: {label}"
+        lines.append(line)
+    if view["model_text_truncated"]:
+        lines.append("Model reply log truncated; exact action below is complete.")
+    more = len(snapshot_text(view).splitlines())
+    lines.append(f"{more} more lines; full retained snapshot (same --home):")
+    lines.append(f"  python -m hitl_agent snapshot {row.id}")
+    return "\n".join(lines)

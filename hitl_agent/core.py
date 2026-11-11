@@ -19,6 +19,7 @@ from .human import Console, approve_interactive, deny
 from .llm import LLMPlanner
 from .orchestrator import COMPLETED, PAUSED, Orchestrator
 from .planner import Planner, PlannerError, ScriptedPlanner
+from .provenance import snapshot_text, snapshot_view
 from .sandbox import Sandbox
 from .scenarios import COMMON_FILES, SCENARIOS
 from .store import Approval, Store
@@ -162,6 +163,15 @@ def cmd_pending(env: Env) -> CommandResult:
         return CommandResult(True, data, "No pending approvals.")
     blocks = [f"{row.id} (run {row.run_id})\n{display_action(row.tool, row.args)}" for row in live]
     return CommandResult(True, data, "\n\n".join(blocks))
+
+
+def cmd_snapshot(env: Env, approval_id: str) -> CommandResult:
+    """Inspect retained sources without granting, resuming, or writing state."""
+    row = env.store.get_approval(approval_id)
+    if row is None:
+        raise CommandError(f"no approval with id {approval_id}")
+    view = snapshot_view(env.store, row)
+    return CommandResult(True, view, snapshot_text(view))
 
 
 def _after_decision(env: Env, decision_ok: bool, run_id: str | None, data: dict[str, Any],

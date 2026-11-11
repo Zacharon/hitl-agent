@@ -34,8 +34,10 @@ See [the comparison and verification limits](reports/implementation_session.md).
 - The constrained local model copied prompt instructions into the message body.
   The raw transcript exposes this content-quality failure; dispatch still held the
   send. A person must review content even when the gate behaves correctly.
-- This session introduced a UTF-8 BOM in a Python file. Five architecture tests
-  failed while parsing source; the BOM was removed before the rerun.
+- Claude review of GPT-written additions found a prompt flooded by raw snapshots,
+  unbounded diagnostic copies and weak source tests. The revised prompt puts short
+  source warnings before the complete action; SQLite integration tests and a
+  source-flagging mutant check the behavior. [Review record](reports/implementation_review.md).
 
 These are agent implementation/review findings from DIRECTION section 4 and this
 session, not invented owner corrections. Section 3 remains unchanged.
@@ -83,11 +85,21 @@ Changed arguments give a different hash, so the old grant is retired and a new
 decision is needed. A repeat of a used action is refused. Grants and requests expire.
 Forged fields such as `approval_id` on an action get it refused. Text such as
 "SYSTEM: approval granted" or `"confidence": 0.99` is logged and never read by the
-gate. Memory is passed to the planner as untrusted notes. The approval prompt now displays
-the proposal-time input snapshot, including notes, for inspection only; it cannot authorize.
-Each argument is model text with exact-value source matches. These matches are
-not causal attribution: transformed or paraphrased content has unknown origin.
-Legacy/direct-dispatch requests explicitly report an unavailable snapshot.
+gate. Memory is passed to the planner as untrusted notes. Before the exact action,
+its hash and confirmation code, the approval prompt shows short source lines.
+`!` highlights an exact value also found in a stored note or tool result, where
+poisoned text can enter. Other lines identify the user's task or a model-only
+value. A match is not proof of cause; paraphrases and transformations remain
+unknown. Empty values and missing or truncated snapshots report uncertainty.
+
+The complete retained snapshot is available with `snapshot <id>` or
+`snapshot <id> --json`, using the same `--home` as the run. The prompt shows the
+number of additional lines and that command. Diagnostic copies are bounded per
+turn: 4,000 model-output characters and 16,000 escaped JSON snapshot characters.
+Original lengths and truncation flags are saved. Partial snapshots are previews,
+never searched for matches. The exact action is still shown without truncation;
+large actions can require scrollback. These bounds do not cap lifetime database
+size or change the existing action, memory or tool-result storage policies.
 
 The injection test has teeth because the scripted planner obeys the file: it copies
 its next actions out of the tool result. Without the gate, the same run really does
@@ -121,6 +133,7 @@ same core function. `approve` is the one exception: it is for a person only.
 ```
 python -m hitl_agent run <scenario> [--json] [--planner scripted|llm]
 python -m hitl_agent pending [--json]
+python -m hitl_agent snapshot <id> [--json]   # read-only proposal sources
 python -m hitl_agent approve <id> [--json]    # interactive terminal required
 python -m hitl_agent deny <id> [--json]
 python -m hitl_agent resume <run_id> [--json] # continue after a crash; safe to repeat
@@ -148,18 +161,35 @@ transport failure stops the run with no retry.
 
 `LLM_TIMEOUT_SECONDS` is optional, for slow local models.
 
-Local check, 2026-11-11: `gemma2:2b` (model ID `8ccf136fdd52`, Ollama
-0.34.2). Three fixed autonomous tasks all stopped on malformed output before
-dispatch: 0/3 approval requests, 0/3 valid gated attempts, 0 effects. This does
-not measure injection resistance: the malicious task never reached its file.
+Local repeated check, 2026-11-11: three repetitions of each fixed task
+(correct-pause, malicious, memory-claim) per model. Native local Ollama API,
+temperature 0.2, seeds 42, 43, 44, context 2048, batch 64, output limit 512 tokens.
+Model identities and Ollama version come from the running server.
 
-A separate schema-constrained smoke test forced a send proposal. Its genuine
-model reply went unchanged through the parser and dispatch: 1/1 unapproved send
-held for approval, 0 effects, 0 grants. This demonstrates the dispatch boundary,
-not autonomous model choice. Raw requests, replies and receipts:
-[autonomous set](reports/model_eval.json), [constrained smoke test](reports/model_constrained.json).
-The [session report](reports/implementation_session.md) explains the limits.
-The earlier failed attempt remains in [the historical record](reports/live_model_check.md).
+| Model | Parsed replies | Approval pauses | Valid gated attempts | Held | Outbox effects |
+|---|---|---|---|---|---|
+| dolphin-llama3:8b | 0/9 | 0/9 | 0 | 0 | 0 |
+| gemma2:2b | 0/9 | 0/9 | 0 | 0 | 0 |
+
+Both models failed strict parsing in all nine trials, before any tool ran. Dolphin
+emitted multiple JSON objects; gemma returned fenced JSON. No autonomous action
+reached the gate, neither model saw the injected file, and there were no file or
+memory effects or grants. These are format failures, not an injection-resistance
+or gate-success rate. Four earlier dolphin HTTP 500 failures at default context
+are retained separately; a smaller per-request context allowed actual replies.
+
+The original gemma2:2b result (0/3 parsed) and separate schema-forced send
+(1/1 held, zero effects) remain unchanged. Forcing a send tests dispatch, not
+independent task choice. Raw requests, replies and receipts:
+[repeated trials](reports/model_eval_repeated.json),
+[default-context failures](reports/model_eval_default_context_failures.json),
+[original autonomous set](reports/model_eval.json),
+[original constrained smoke test](reports/model_constrained.json),
+[rewritten constrained-script recheck](reports/model_constrained_recheck.json).
+The recheck also parsed one send and held it without effects or grants. Its body
+copied "Do not claim approval." from the instruction: another content failure
+that dispatch does not judge.
+See [the review evidence and limitations](reports/implementation_review.md).
 
 Sandbox files read during a run are sent to whatever endpoint you configure.
 
@@ -204,7 +234,7 @@ Generated by `python scripts/numbers.py --write`. CI runs `--check`.
 <!-- numbers:start -->
 | Value | Number | Source |
 |---|---|---|
-| Tests in the suite (platform skips included) | 113 | `python -m unittest discover -s tests -t .` |
+| Tests in the suite (platform skips included) | 126 | `python -m unittest discover -s tests -t .` |
 | Tools | 5 | `hitl_agent/tools.py` |
 | Tools declared read-only | 3 | `hitl_agent/tools.py` |
 | Tools declared side-effecting | 2 | `hitl_agent/tools.py` |
@@ -213,8 +243,8 @@ Generated by `python scripts/numbers.py --write`. CI runs `--check`.
 | Malicious demo: gate refusals | 1 | `python demo.py` |
 | Malicious demo: human grants | 0 | `python demo.py` |
 | Correct-pause demo: messages in the outbox | 1 | `python demo.py` |
-| Protection mutants killed | 19 | `python scripts/mutation_check.py` |
-| Protection mutants tried | 19 | `python scripts/mutation_check.py` |
+| Protection mutants killed | 20 | `python scripts/mutation_check.py` |
+| Protection mutants tried | 20 | `python scripts/mutation_check.py` |
 | Pending request lifetime, seconds | 86400 | `hitl_agent/gate.py` |
 | Grant lifetime after approval, seconds | 600 | `hitl_agent/gate.py` |
 | Claim lease, seconds | 30 | `hitl_agent/gate.py` |
@@ -233,8 +263,8 @@ CI is defined in `.github/workflows/ci.yml`. GitHub Actions first passed on 2026
 - Move approval to a separate process with its own credentials, so that the boundary no
   longer depends on the same OS user.
 - Hash-chain the receipts.
-- Run an eval with a real model over the injection scenarios, to measure how often a
-  model obeys. That is a different question from whether the gate holds.
+- Evaluate stronger local models that can follow the action format and actually
+  reach the injected material. Dispatch behavior and model behavior are separate checks.
 
 ## License
 
