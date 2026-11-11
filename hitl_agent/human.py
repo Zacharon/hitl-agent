@@ -17,6 +17,7 @@ from typing import Any, Callable, Protocol
 from .canonical import action_hash, confirmation_code, display_action, summarize_args
 from .gate import GRANT_TTL_SECONDS
 from .store import Approval, Store
+from .provenance import approval_provenance
 
 GRANTED_BY = "tty-confirmed (unauthenticated)"
 DENIED_BY = "cli (unauthenticated)"
@@ -103,6 +104,7 @@ def approve_interactive(
         f"Approval {row.id} (run {row.run_id}) asks to perform exactly this action:\n"
         f"{display_action(row.tool, row.args)}\n"
         f"action hash: {row.action_hash}\n"
+        f"{approval_provenance(store, row)}\n"
         f"Type {code} to approve this action once. Anything else cancels: "
     )
     answer = console.readline()

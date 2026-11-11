@@ -6,8 +6,8 @@ The record of how this repo was directed and checked.
 
 The owner's words, verbatim:
 
-> agents-hitl — "An agent that does work and stops to ask at the right moment."
->   Orchestrator with 3–5 tools (file read, search, draft, etc.), persistent memory (SQLite or JSON), and a human-in-the-loop gate. Core rule, enforced in code not prompt: ANY side-effecting action (write, send, delete, spend) requires explicit human approval; model confidence or "the user already said yes earlier" never counts as approval. Fail closed. Include a transcript of a run where the agent correctly pauses, and one where a malicious tool result tries to skip the gate and is refused.
+> agents-hitl â€” "An agent that does work and stops to ask at the right moment."
+>   Orchestrator with 3â€“5 tools (file read, search, draft, etc.), persistent memory (SQLite or JSON), and a human-in-the-loop gate. Core rule, enforced in code not prompt: ANY side-effecting action (write, send, delete, spend) requires explicit human approval; model confidence or "the user already said yes earlier" never counts as approval. Fail closed. Include a transcript of a run where the agent correctly pauses, and one where a malicious tool result tries to skip the gate and is refused.
 
 ## 2. Decisions
 
@@ -108,3 +108,10 @@ Fixing the first finding broke the evidence for a moment. The new second check m
 - **Signed or hash-chained receipts.** Append-only triggers are as far as this goes.
 - **Code-fence tolerance for real models.** Loosening the parser is a separate decision from building the gate.
 - **A web or chat UI for approvals.** The CLI covers both people and agents.
+
+
+## 7. Implementation candidate, 2026-11-11
+
+Added escaped proposal-time input snapshots to human approval prompts, per-argument model origin and conservative exact-value matches. Causal attribution remains unknown. The ungated remember policy and section 3 Corrections were not changed.
+
+Real session failure: a PowerShell write introduced a UTF-8 BOM; five architecture tests failed parsing the new module. Removed the BOM, then 113 tests passed with two Windows pty skips. Three real-model autonomous tasks failed strict parsing. A separate schema-constrained real-model send reached dispatch and was held without effects. This is agent evidence, not owner acceptance or an independent security review. See reports/implementation_session.md and raw model JSON for commands, results and limits.

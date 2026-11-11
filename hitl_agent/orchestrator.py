@@ -37,7 +37,7 @@ class Orchestrator:
                 return self._stop(run_id, "stopped_planner_error", str(exc))
 
             now = self.clock()
-            self.store.add_observation(run_id, "model_output", {"text": str(raw)[:4000]}, now)
+            self.store.add_observation(run_id, "model_output", {"text": str(raw), "input_snapshot": context}, now)
             try:
                 action = parse_action(raw)
             except MalformedAction as exc:
@@ -85,7 +85,7 @@ class Orchestrator:
         }
 
     def _remember(self, run_id: str, action: Remember) -> None:
-        """Memory is untrusted notes. Nothing in the gate or human channel reads it."""
+        """Memory is untrusted notes; approval may display it, never trust it."""
         now = self.clock()
         with self.store.tx():
             self.store.add_fact(run_id, action.key, action.value, "model", now)
