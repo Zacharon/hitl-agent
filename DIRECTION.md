@@ -6,8 +6,8 @@ The record of how this repo was directed and checked.
 
 The owner's words, verbatim:
 
-> agents-hitl â€” "An agent that does work and stops to ask at the right moment."
->   Orchestrator with 3â€“5 tools (file read, search, draft, etc.), persistent memory (SQLite or JSON), and a human-in-the-loop gate. Core rule, enforced in code not prompt: ANY side-effecting action (write, send, delete, spend) requires explicit human approval; model confidence or "the user already said yes earlier" never counts as approval. Fail closed. Include a transcript of a run where the agent correctly pauses, and one where a malicious tool result tries to skip the gate and is refused.
+> agents-hitl — "An agent that does work and stops to ask at the right moment."
+>   Orchestrator with 3–5 tools (file read, search, draft, etc.), persistent memory (SQLite or JSON), and a human-in-the-loop gate. Core rule, enforced in code not prompt: ANY side-effecting action (write, send, delete, spend) requires explicit human approval; model confidence or "the user already said yes earlier" never counts as approval. Fail closed. Include a transcript of a run where the agent correctly pauses, and one where a malicious tool result tries to skip the gate and is refused.
 
 ## 2. Decisions
 
@@ -33,6 +33,9 @@ The owner's words, verbatim:
 | Fixed clock and sequential ids in the demo only | Real time and random ids | Committed transcripts stay byte-stable, and a test can compare them to a fresh run. |
 | `.gitattributes` forces LF | Default line endings | Transcripts are compared byte for byte on Windows and Linux. |
 | The live-model reply stays strictly parsed, with no code-fence stripping | Strip fences | The brief says malformed output means stop. See `reports/live_model_check.md`. |
+| An action nested more than 32 levels is malformed, checked in the parser | Catch `RecursionError` where the gate hashes the action | The receipt and observation writers encode the same arguments, so one catch would not be enough. The tools here take flat string arguments. |
+| An unmatched value is labelled "no exact match; origin unknown" | "model only (no source match)" | Matching finds whole values only. Saying who wrote a value claims more than the code knows. |
+| With more than three arguments, flagged ones are listed first and the rest are counted | List the first three by name; list every argument | A warning must not fall off the end of a short block, and an unbounded list would push the action off the screen. |
 
 ## 3. Corrections
 
@@ -81,7 +84,36 @@ another reviewer. They are reviewer findings, not owner corrections.
   was interrupted. Regenerate both and record final checks and browser limitations
   in [the implementation review](reports/implementation_review.md).
 
+**Pre-merge check, 2026-11-20: Claude re-reading the branch.** Agent findings, not
+owner corrections. Each was reproduced with a small probe against commit 8726b46
+before anything was changed. The earlier checks had all passed with these present.
+
+- The brief in section 1 had been saved in the wrong encoding during the 2026-11-11
+  session. Its two dashes showed as runs of wrong characters under a heading that
+  says "verbatim". Restored from `main`, and `tests/test_docs.py` now guards it.
+- The source lines searched a stored note's value and ignored its key. The planner
+  is shown both, so an address planted in a key reached the prompt unflagged.
+- Only the first three arguments were listed. A flag on a fourth was dropped with
+  nothing to say so. Flagged arguments are now listed first, and a further line
+  counts the rest and how many of those are flagged.
+- A value with no match was labelled "model only (no source match)". A message body
+  holding a tool result inside a longer sentence got that label. The code cannot know
+  who wrote a value, so the label is now "no exact match; origin unknown".
+- On Python 3.11 a reply nested 990 levels deep passed `json.loads`, then raised
+  `RecursionError` when the gate hashed it. No tool ran, but the run was left
+  `running` with no receipt, which is a crash and not the recorded stop the README
+  describes. Python 3.13 refused the same reply cleanly. The parser now treats
+  anything nested more than 32 levels as malformed.
+- `reports/implementation_session.md` had `?` where three punctuation marks were
+  lost. Replaced with plain ASCII.
+- New limits found and written into the README, not fixed: the source lines are
+  recomputed from a table that can be edited and are not stored in the receipt, and
+  drafting a message first flags every argument.
+
 ## 5. Verification
+
+Rows in this table are the 2026-11-04 runs at earlier commits. Section 9 has the
+checks of the current revision.
 
 "Windows" is Windows 10, Python 3.11.15. "Ubuntu" is Ubuntu 24.04 under WSL, Python 3.12.3. Results are from this run.
 

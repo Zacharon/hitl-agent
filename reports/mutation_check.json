@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 20,
-  "mutants_killed": 20,
+  "mutants_total": 25,
+  "mutants_killed": 25,
   "survivors": [],
   "results": [
     {
@@ -103,6 +103,31 @@
       "mutant": "provenance_note_flagging_removed",
       "killed": true,
       "caught_by": "tests.test_provenance.ProvenanceTests.test_controls_in_every_source_and_argument_stay_escaped"
+    },
+    {
+      "mutant": "provenance_note_key_not_searched",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_poison_in_a_stored_note_key_is_flagged"
+    },
+    {
+      "mutant": "flagged_arguments_can_fall_off_the_list",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_untrusted_match_past_the_listed_arguments_is_still_flagged"
+    },
+    {
+      "mutant": "omitted_arguments_not_reported",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_omitted_arguments_report_how_many_are_flagged"
+    },
+    {
+      "mutant": "unmatched_value_called_model_only",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_unmatched_and_user_task_values_are_distinguished"
+    },
+    {
+      "mutant": "nesting_limit_removed",
+      "killed": true,
+      "caught_by": "tests.test_units.ParseActionTests.test_malformed_output_is_rejected"
     }
   ]
 }

@@ -74,6 +74,9 @@ def snapshot_view(store: Store, row: Approval) -> dict[str, Any]:
     sources = []
     if snapshot is not None and not truncated:
         sources = [("user's task", snapshot.get("task", ""))]
+        # The planner is shown a note's key as well as its value.
+        sources += [("stored note", note.get("key"))
+                    for note in snapshot.get("memory_untrusted", [])]
         sources += [("stored note", note.get("value"))
                     for note in snapshot.get("memory_untrusted", [])]
         sources += [("tool result", item.get("output"))
@@ -85,7 +88,9 @@ def snapshot_view(store: Store, row: Approval) -> dict[str, Any]:
         status = ("truncated; origin unknown" if truncated else
                   "snapshot unavailable; origin unknown" if snapshot is None else
                   "empty value; origin unknown" if value == "" else
-                  "exact match" if matches else "model only (no source match)")
+                  # No match is not "the model wrote it": a value built around
+                  # source text, or a paraphrase of it, is not found either.
+                  "exact match" if matches else "no exact match; origin unknown")
         arguments.append({"argument": key, "matches": matches, "status": status,
                           "untrusted_match": bool({"stored note", "tool result"} & set(matches))})
     return {
@@ -111,12 +116,22 @@ def approval_provenance(store: Store, row: Approval) -> str:
     lines = ["Sources: exact matches are not proof of cause."]
     if view["snapshot_status"] != "available":
         lines.append(f"Snapshot {view['snapshot_status']}; source absence cannot be checked.")
-    for item in view["arguments"][:ARGUMENT_LINES]:
+    items = view["arguments"]
+    if len(items) > ARGUMENT_LINES:
+        # The block stays short, so flagged arguments take the listed lines first.
+        items = sorted(items, key=lambda item: not item["untrusted_match"])
+    for item in items[:ARGUMENT_LINES]:
         key = json.dumps(item["argument"], ensure_ascii=True)
         key = key if len(key) <= 20 else key[:17] + "..."
         label = ", ".join(item["matches"]) or item["status"]
         line = f"{'! ' if item['untrusted_match'] else '  '}{key}: {label}"
         lines.append(line)
+    omitted = items[ARGUMENT_LINES:]
+    if omitted:
+        flagged = sum(item["untrusted_match"] for item in omitted)
+        lines.append(f"{'! ' if flagged else '  '}{len(omitted)} more "
+                     f"argument{'' if len(omitted) == 1 else 's'} not listed here; "
+                     f"{flagged} match a stored note or tool result")
     if view["model_text_truncated"]:
         lines.append("Model reply log truncated; exact action below is complete.")
     more = len(snapshot_text(view).splitlines())

@@ -121,7 +121,9 @@ choices, failures and checks a hiring manager can inspect.</p>
 <section class="evidence"><h2>What the person sees</h2>
 <p>Source matches sit above the complete action. <strong class="warning">! flags a
 stored note or tool result</strong>: either can carry poisoned text. A match is
-not proof of cause. The hash and confirmation code bind only the exact action.</p>
+not proof of cause. In this run all three lines are flagged because the planner
+drafted the message first, and the draft tool returns its input as a tool result.
+The hash and confirmation code bind only the exact action.</p>
 <pre>""" + html.escape(prompt.group(1)) + """</pre>
 <p>This is the real deterministic demo output. Its planner and terminal are
 simulated. The CLI requires a terminal but does not authenticate a person.</p>

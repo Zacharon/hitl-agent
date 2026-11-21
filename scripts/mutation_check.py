@@ -69,6 +69,16 @@ MUTANTS = [
      "sort_keys=True, indent=2, ensure_ascii=True", "sort_keys=True, indent=2, ensure_ascii=False"),
     ("provenance_note_flagging_removed", "hitl_agent/provenance.py",
      '("stored note", note.get("value"))', '("user\'s task", note.get("value"))'),
+    ("provenance_note_key_not_searched", "hitl_agent/provenance.py",
+     '("stored note", note.get("key"))', '("user\'s task", note.get("key"))'),
+    ("flagged_arguments_can_fall_off_the_list", "hitl_agent/provenance.py",
+     'items = sorted(items, key=lambda item: not item["untrusted_match"])', "pass"),
+    ("omitted_arguments_not_reported", "hitl_agent/provenance.py",
+     "if omitted:", "if False:"),
+    ("unmatched_value_called_model_only", "hitl_agent/provenance.py",
+     '"no exact match; origin unknown"', '"model only (no source match)"'),
+    ("nesting_limit_removed", "hitl_agent/actions.py",
+     "if _nested_deeper_than(data, MAX_NESTING_DEPTH):", "if False:"),
 ]
 
 

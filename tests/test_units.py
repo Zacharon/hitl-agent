@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hitl_agent.actions import Finish, MalformedAction, Remember, ToolCall, parse_action
+from hitl_agent.actions import (
+    MAX_NESTING_DEPTH, Finish, MalformedAction, Remember, ToolCall, parse_action,
+)
 from hitl_agent.canonical import action_hash, display_action, summarize_args
 from hitl_agent.sandbox import Sandbox, SandboxError
 
@@ -66,11 +68,20 @@ class ParseActionTests(unittest.TestCase):
             "code fence": '```json\n{"type":"finish","message":"m"}\n```',
             "oversized": '{"type":"finish","message":"' + "x" * 70_000 + '"}',
             "deep nesting": "[" * 100_000,
+            "nesting that parses but is deeper than the limit": (
+                '{"type":"tool_call","tool":"t","args":{"a":'
+                + "[" * MAX_NESTING_DEPTH + "]" * MAX_NESTING_DEPTH + "}}"),
         }
         for name, raw in cases.items():
             with self.subTest(name):
                 with self.assertRaises(MalformedAction):
                     parse_action(raw)
+
+    def test_nesting_up_to_the_limit_is_accepted(self):
+        depth = MAX_NESTING_DEPTH - 2  # the action object and args take two levels
+        raw = ('{"type":"tool_call","tool":"t","args":{"a":'
+               + "[" * depth + "]" * depth + "}}")
+        self.assertIsInstance(parse_action(raw), ToolCall)
 
     def test_non_text_is_rejected(self):
         for value in (None, 1, {"type": "finish", "message": "m"}):

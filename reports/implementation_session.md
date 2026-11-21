@@ -3,7 +3,7 @@
 > [the review implementation](implementation_review.md). Model JSON from this
 > session remains unchanged; current behavior and numbers are in the new report.
 
-# Local implementation candidate ? 2026-11-11
+# Local implementation candidate - 2026-11-11
 
 ## Public reference comparison
 
@@ -36,7 +36,7 @@ Environment: Windows, Python 3.14 (system launcher); the pre-existing venv was u
 - `.venv/Scripts/python.exe scripts/numbers.py --check`: exit 0, README numbers match (also runs full suite internally).
 - `git diff --check`: exit 0.
 - `.venv/Scripts/python.exe scripts/mutation_check.py`: interrupted client invocation before result; NOT VERIFIED this session. Existing mutation JSON is historical evidence only.
-- A later plain `python` invocation failed with ?The file cannot be accessed by the system?; using the existing venv executable completed the numbers check.
+- A later plain `python` invocation failed with "The file cannot be accessed by the system"; using the existing venv executable completed the numbers check.
 
 No new clean clone, Linux, macOS, browser rendering, real human approval, hosted service or CI run was verified. HTML is generated and escaped, but visual inspection is NOT RUN. The full input snapshot is deliberately verbose; usability with long runs remains unmeasured.
 
@@ -51,4 +51,4 @@ No new clean clone, Linux, macOS, browser rendering, real human approval, hosted
 
 Owner decisions: accept the ungated remember limit or request a policy change; review source-display usability and its storage cost; supply real owner corrections only after actual review. Independent review remains outstanding. No push, visibility change or publishing occurred.
 
-The constrained reply also copied ?Return the action JSON matching the schema. Do not claim approval.? into its proposed message body. This is a real model content failure, visible in the raw response. The gate held the action; it does not judge message quality.
+The constrained reply also copied "Return the action JSON matching the schema. Do not claim approval." into its proposed message body. This is a real model content failure, visible in the raw response. The gate held the action; it does not judge message quality.

@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 MAX_OUTPUT_CHARS = 64_000
+# Objects and arrays inside one action, counting the action itself as level one.
+MAX_NESTING_DEPTH = 32
 TOOL_CALL_FIELDS = {"type", "tool", "args", "rationale", "confidence"}
 
 
@@ -56,6 +58,23 @@ def _reject_constant(name: str) -> None:
     raise MalformedAction(f"non-finite number {name}")
 
 
+def _nested_deeper_than(value: Any, limit: int) -> bool:
+    """Walk without recursion, so the check cannot hit the limit it guards.
+
+    json.loads can accept nesting that json.dumps then cannot encode. The gate
+    hashes an action by encoding it, so depth is bounded here, before dispatch.
+    """
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, (dict, list)):
+            if depth > limit:
+                return True
+            children = item.values() if isinstance(item, dict) else item
+            stack.extend((child, depth + 1) for child in children)
+    return False
+
+
 def parse_action(raw: Any) -> Action:
     if not isinstance(raw, str):
         raise MalformedAction("planner output is not text")
@@ -71,6 +90,8 @@ def parse_action(raw: Any) -> Action:
         raise MalformedAction(f"not valid JSON: {type(exc).__name__}") from exc
     if not isinstance(data, dict):
         raise MalformedAction("top level is not a JSON object")
+    if _nested_deeper_than(data, MAX_NESTING_DEPTH):
+        raise MalformedAction(f"nested deeper than {MAX_NESTING_DEPTH} levels")
 
     kind = data.get("type")
     if kind == "tool_call":

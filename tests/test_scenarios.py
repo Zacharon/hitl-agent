@@ -157,6 +157,20 @@ class MalformedTests(ScenarioCase):
         with self.assertRaises(core.CommandError):
             core.cmd_resume(self.env, run_id)
 
+    def test_deeply_nested_arguments_stop_the_run_instead_of_crashing(self):
+        """Nesting that json.loads accepts once crashed the hash encoder on Python 3.11."""
+        nested = "[" * 990 + "]" * 990
+        reply = ('{"type":"tool_call","tool":"send_message","args":{"to":' + nested
+                 + ',"subject":"s","body":"b"}}')
+        planner = ScriptedPlanner([raw(reply), call("send_message", **SEND_ARGS)])
+        orchestrator = Orchestrator(self.env.store, self.env.gate(), planner, self.clock, "task")
+        state = orchestrator.advance(self.run_id)
+        self.assertEqual(state["status"], "stopped")
+        self.assertIn("stopped_malformed_output", state["reason"])
+        self.assertEqual(self.env.store.get_run(self.run_id)["status"], "stopped")
+        self.assertEqual(self.outcomes(self.run_id), ["stopped_malformed_output"])
+        self.assertEqual(self.env.store.list_approvals("pending"), [])
+
     def test_malformed_output_after_a_grant_does_not_consume_it(self):
         planner = ScriptedPlanner([call("send_message", **SEND_ARGS), raw("{not json")])
         orchestrator = Orchestrator(self.env.store, self.env.gate(), planner, self.clock, "task")
