@@ -50,12 +50,14 @@ def _proposal_output(store: Store, row: Approval) -> dict[str, Any]:
         if not (observation.get("approval_id") == row.id
                 and observation.get("outcome") == "held_for_approval"):
             continue
-        if "proposal_turn" not in observation:
+        # `model_turn` is an interim name for the same link, written on every hold.
+        link = observation.get("proposal_turn", observation.get("model_turn"))
+        if "proposal_turn" not in observation and "model_turn" not in observation:
             # Rows written before turns were recorded: the first hold, by order.
             legacy = previous if legacy is None else legacy
             continue
-        if observation["proposal_turn"] is not None:
-            turn = store.observation(row.run_id, observation["proposal_turn"])
+        if link is not None:
+            turn = store.observation(row.run_id, link)
             return turn if turn is not None and turn["kind"] == "model_output" else {}
     return legacy or {}
 

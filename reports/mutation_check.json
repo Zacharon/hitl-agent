@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 31,
-  "mutants_killed": 31,
+  "mutants_total": 33,
+  "mutants_killed": 33,
   "survivors": [],
   "results": [
     {
@@ -135,6 +135,11 @@
       "caught_by": "tests.test_provenance.ProvenanceTests.test_a_later_hold_of_the_same_request_does_not_replace_its_sources"
     },
     {
+      "mutant": "interim_turn_link_ignored",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_rows_from_the_interim_turn_link_format_keep_their_turn"
+    },
+    {
       "mutant": "later_hold_replaces_sources",
       "killed": true,
       "caught_by": "tests.test_provenance.ProvenanceTests.test_a_later_hold_of_the_same_request_does_not_replace_its_sources"
@@ -142,7 +147,12 @@
     {
       "mutant": "link_fields_sent_to_planner",
       "killed": true,
-      "caught_by": "tests.test_provenance.ProvenanceTests.test_planner_input_carries_no_bookkeeping_fields"
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_interim_link_fields_are_not_sent_to_the_planner"
+    },
+    {
+      "mutant": "interim_link_field_sent_to_planner",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_interim_link_fields_are_not_sent_to_the_planner"
     },
     {
       "mutant": "nested_types_conflated",

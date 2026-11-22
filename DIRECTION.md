@@ -145,7 +145,21 @@ A second GPT pass, on the repair diff only, found the first fix incomplete:
   of what the planner sees.
 - `snapshot` still initialised an empty `agent.db` and created `workspace` and
   `outbox` beside a lone database. It now opens the database read-only and creates
-  nothing.
+  nothing, with one exception found by the third pass below.
+
+A third GPT pass, on that repair, found three more:
+
+- Rows written by the interim commit 460d41f name their turn `model_turn`, not
+  `proposal_turn`. The new reader ignored that name and fell back to log order, so a
+  pending request carried over from 460d41f could show another turn's sources. The
+  old name is now read too. 460d41f was never pushed, so only local test homes hold
+  such rows, and its own flaw (any hold could set the link) comes with them.
+- The planner input still carried `model_turn` from such rows. Both names are now
+  kept out of it.
+- A database switched to SQLite's WAL journal by another tool gets `agent.db-wal` and
+  `agent.db-shm` side files when `snapshot` reads it, even read-only. This repo never
+  turns WAL on. Recorded as a known limit in the README instead of claiming that a
+  read creates nothing in every case.
 
 ## 5. Verification
 

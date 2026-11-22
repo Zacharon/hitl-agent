@@ -279,6 +279,40 @@ class ProvenanceTests(EnvTestCase):
         self.assertEqual(sorted(p.name for p in lone.iterdir()), ["agent.db"])
         self.assertEqual((lone / "agent.db").read_bytes(), before)
 
+    def test_rows_from_the_interim_turn_link_format_keep_their_turn(self) -> None:
+        """An earlier revision of this branch linked every hold by `model_turn`."""
+        store, now = self.env.store, self.clock()
+        first = store.add_observation(self.run_id, "model_output", {
+            "text": "a", "input_snapshot": {"task": "first task", "memory_untrusted": [],
+                                          "observations": []}}, now)
+        held = self.send()
+        store.add_observation(self.run_id, "model_output", {
+            "text": "b", "input_snapshot": {
+                "task": "second task", "observations": [],
+                "memory_untrusted": [{"key": "later", "value": SEND_ARGS["body"]}]}}, now)
+        store.add_observation(self.run_id, "result", {
+            "approval_id": held.approval_id, "outcome": "held_for_approval",
+            "model_turn": first}, now)
+        view = self.view(held.approval_id)
+        self.assertEqual(view["snapshot"]["task"], "first task")
+        items = {item["argument"]: item for item in view["arguments"]}
+        self.assertEqual(items["body"]["matches"], [])
+
+    def test_interim_link_fields_are_not_sent_to_the_planner(self) -> None:
+        self.env.store.add_observation(self.run_id, "result", {
+            "approval_id": None, "outcome": "executed_read", "model_turn": 1,
+            "proposal_turn": None}, self.clock())
+        seen = []
+
+        class Spy:
+            def next_action(self, context):
+                seen.append(context)
+                return json.dumps({"type": "finish", "message": "done"})
+
+        Orchestrator(self.env.store, self.gate, Spy(), self.clock, "task").advance(self.run_id)
+        self.assertEqual(sorted(seen[0]["observations"][0]),
+                         ["approval_id", "kind", "outcome"])
+
     def test_snapshot_of_a_home_with_no_state_creates_nothing(self) -> None:
         home = self.home / "never-used"
         result = cli(home, "snapshot", "missing", "--json")

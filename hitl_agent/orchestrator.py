@@ -14,7 +14,7 @@ from .store import Store
 MAX_STEPS_PER_ADVANCE = 16
 # Stored for the approval display only. Never sent to the planner, so they do not
 # change what it sees or the size of the context the snapshot cap measures.
-BOOKKEEPING_FIELDS = ("proposal_turn",)
+BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn")
 
 COMPLETED = "completed"
 PAUSED = "paused"
