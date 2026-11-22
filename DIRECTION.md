@@ -161,6 +161,16 @@ A third GPT pass, on that repair, found three more:
   turns WAL on. Recorded as a known limit in the README instead of claiming that a
   read creates nothing in every case.
 
+A fourth GPT pass, on that repair, found one more. It is left open because the run's
+rules allow three repair rounds:
+
+- **Open.** If one pending request is held first by code older than the turn links
+  (d11474e or earlier) and later by the interim 460d41f code, the reader takes the
+  later hold's `model_turn` and shows that turn's sources instead of the first hold's.
+  Reproduced with two overlapping `resume` calls of those two revisions on one home.
+  The gate held: both paused on the same request and the outbox stayed empty. No
+  revision that writes `proposal_turn` is involved, and 460d41f was never pushed.
+
 ## 5. Verification
 
 This section, including its "Not verified" list, records the 2026-11-04 runs at
