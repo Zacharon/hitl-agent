@@ -230,20 +230,20 @@ See [the review evidence](reports/implementation_review.md) for current commands
 counts, model failures, visual evidence and unverified acceptance gates. Section 5
 and section 7 above describe their earlier runs, not checks of this revision.
 
-## 9. Pre-merge check, 2026-11-20 and 2026-11-21
+## 9. Pre-merge check, 2026-11-20 to 2026-11-22
 
-Checks of commit d4f292f, which holds the fixes from the pre-merge check and from
-both GPT review passes (end of section 4). Each run used a new clone and, on Windows, a new
+Checks of commit 2edfbe1, which holds the fixes from the pre-merge check and from
+all three GPT review passes (end of section 4). Each run used a new clone and, on Windows, a new
 venv. These are agent checks, not owner review.
 
 | Claim | Command | Result |
 |---|---|---|
-| Tests pass | `python -m unittest discover -s tests -t .` | Windows, Python 3.11.15 and 3.13.15: 145 run, 2 skipped (pty), OK. Ubuntu 24.04 under WSL, Python 3.12.3: 145 run, 0 skipped, OK. |
+| Tests pass | `python -m unittest discover -s tests -t .` | Windows, Python 3.11.15 and 3.13.15: 147 run, 2 skipped (pty), OK. Ubuntu 24.04 under WSL, Python 3.12.3: 147 run, 0 skipped, OK. |
 | Demo runs and transcripts match | `python demo.py`, then `git status` | Exit 0 on all three. Working tree unchanged. |
 | Walkthrough and cast match the demo | `python scripts/capture_demo.py`, then `git status` | Exit 0 on Python 3.13.15. Working tree unchanged. |
 | README numbers | `python scripts/numbers.py --check` | Exit 0 on all three. |
-| Mutation results | `python scripts/mutation_check.py` | Windows, Python 3.11.15: baseline passed, 31 of 31 killed. |
-| Each new test fails without its fix | `python scripts/mutation_check.py --only <name>` for the eleven new mutants; `tests.test_docs` against the DIRECTION.md of 8726b46; `tests.test_model_eval` against the `scripts/model_eval.py` of d11474e | Every new mutant killed by the test written for it. Both `test_docs` tests fail on the damaged file. The evaluator test fails on all four bad replies against the old script. |
+| Mutation results | `python scripts/mutation_check.py` | Windows, Python 3.11.15: baseline passed, 33 of 33 killed. |
+| Each new test fails without its fix | `python scripts/mutation_check.py --only <name>` for the thirteen new mutants; `tests.test_docs` against the DIRECTION.md of 8726b46; `tests.test_model_eval` against the `scripts/model_eval.py` of d11474e | Every new mutant killed by the test written for it. Both `test_docs` tests fail on the damaged file. The evaluator test fails on all four bad replies against the old script. |
 | A pseudo-terminal passes the check | `tests.test_human.RealTerminalTests` on Ubuntu; `python scripts/windows_console_check.py` with pywinpty 3.1.2 in a throwaway venv | Both pass. Right code: exit 0, one outbox file. Wrong code: exit 4, empty outbox. |
 
 The Ubuntu image has neither `venv` nor `pip` installed, so the system Python ran
