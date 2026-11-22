@@ -126,6 +126,17 @@ class Store:
             for statement in _split_statements(_SCHEMA):
                 self.conn.execute(statement)
 
+    @classmethod
+    def read_only(cls, path: Path) -> "Store":
+        """Open existing state for reading. Creates no schema and writes nothing."""
+        store = cls.__new__(cls)
+        store.path = path
+        uri = f"{path.resolve().as_uri()}?mode=ro"
+        store.conn = sqlite3.connect(uri, uri=True, timeout=15, isolation_level=None)
+        store.conn.row_factory = sqlite3.Row
+        store._tx_depth = 0
+        return store
+
     def close(self) -> None:
         self.conn.close()
 

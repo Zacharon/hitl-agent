@@ -120,8 +120,8 @@ no way past the gate and returned six findings, each reproduced and fixed by the
   its own model turn.
 - `snapshot` on a `--home` with no state created `agent.db`, `workspace` and `outbox`
   before reporting nothing. It now refuses without creating anything.
-- `scripts/model_eval.py` counted a reply with no text as a reply, a malformed reply and
-  a failure at once, and crashed on `{"message": null}`. It now counts it once, as a
+- `scripts/model_eval.py` counted a response with no text field as a reply, a malformed
+  reply and a failure at once, and crashed on `{"message": null}`. It now counts it once, as a
   failure. The committed trial counts recompute the same.
 - Flagged arguments came first only when there were more than three. With three, a
   flagged `to` sat last. Also `[True]` matched `[1]`. Both fixed.
@@ -132,6 +132,20 @@ no way past the gate and returned six findings, each reproduced and fixed by the
 - Section 7 said 113 tests passed; 111 passed and 2 were skipped. Section 9 said no
   real model output had reached the gate, but the two schema-forced sends did. Both
   corrected.
+
+A second GPT pass, on the repair diff only, found the first fix incomplete:
+
+- Linking a hold to its model turn was not enough. A second advance asking for the
+  same action reuses the pending request and logs its own hold. If it did so before
+  the first advance logged, the prompt showed the second turn's task and notes. The
+  gate now reports which dispatch opened the request, only that hold names its turn,
+  and if that hold was never logged the sources say `unavailable`.
+- The link field went into the planner's input, so a context near the 16,000-character
+  cap could become truncated and lose its source lines. Link fields are now kept out
+  of what the planner sees.
+- `snapshot` still initialised an empty `agent.db` and created `workspace` and
+  `outbox` beside a lone database. It now opens the database read-only and creates
+  nothing.
 
 ## 5. Verification
 

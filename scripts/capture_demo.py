@@ -141,8 +141,8 @@ action stays complete, so unusually large actions still need terminal scrollback
 <p>The scripted successful run holds a send, records one simulated human grant,
 then writes one local outbox file. The malicious run refuses forged approval,
 holds the plain send, and ends with zero outbox files after denial.</p>
-<details><summary>Successful run: full transcript</summary><pre>""" + html.escape(success) + """</pre></details>
-<details><summary>Malicious run: full transcript</summary><pre>""" + html.escape(malicious) + """</pre></details>
+<details><summary>Successful run: full transcript</summary><pre>""" + html.escape(_strip_line_ends(success)) + """</pre></details>
+<details><summary>Malicious run: full transcript</summary><pre>""" + html.escape(_strip_line_ends(malicious)) + """</pre></details>
 <p><a href="demo.cast">Terminal capture</a> · <a href="DEMO_SCRIPT.md">60-second demo script</a></p></section>
 <section><h2>Local models are a separate test</h2>""" + model_results() + """
 <p>The original gemma2:2b set failed strict parsing in all three tasks. A separate

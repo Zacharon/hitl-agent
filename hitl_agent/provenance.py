@@ -35,18 +35,29 @@ def model_observation(raw: Any, context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _proposal_output(store: Store, row: Approval) -> dict[str, Any]:
-    """Use the model turn that first held this request, never a later turn."""
+    """Use the model turn that opened this request, never another turn.
+
+    A hold logged by the opening dispatch names its turn. A later hold of the same
+    request names none. If the opening hold was never logged, the sources are
+    unavailable rather than borrowed from another turn.
+    """
     previous: dict[str, Any] = {}
+    legacy: dict[str, Any] | None = None
     for observation in store.observations(row.run_id):
         if observation["kind"] == "model_output":
             previous = observation
-        elif (observation.get("approval_id") == row.id
-              and observation.get("outcome") == "held_for_approval"):
-            if "model_turn" not in observation:
-                return previous  # rows written before turns were recorded
-            turn = store.observation(row.run_id, observation["model_turn"])
+            continue
+        if not (observation.get("approval_id") == row.id
+                and observation.get("outcome") == "held_for_approval"):
+            continue
+        if "proposal_turn" not in observation:
+            # Rows written before turns were recorded: the first hold, by order.
+            legacy = previous if legacy is None else legacy
+            continue
+        if observation["proposal_turn"] is not None:
+            turn = store.observation(row.run_id, observation["proposal_turn"])
             return turn if turn is not None and turn["kind"] == "model_output" else {}
-    return {}
+    return legacy or {}
 
 
 def _values(data: Any) -> Iterator[Any]:

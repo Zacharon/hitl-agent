@@ -16,7 +16,7 @@ from hitl_agent.orchestrator import Orchestrator
 from hitl_agent.planner import ScriptedPlanner, raw, remember
 from hitl_agent.provenance import ARGUMENT_LINES, MODEL_TEXT_LIMIT, SNAPSHOT_LIMIT
 
-from .helpers import EnvTestCase, FakeConsole, SEND_ARGS
+from .helpers import EnvTestCase, FakeConsole, SEND_ARGS, SimulatedCrash
 from .test_human import cli
 
 
@@ -199,6 +199,85 @@ class ProvenanceTests(EnvTestCase):
                                    steps=[raw("unused")], tool="unknown_tool")
         for item in self.view(approval_id)["arguments"]:
             self.assertEqual(item["matches"], [], item["argument"])
+
+    def _second_advance_inside_first_dispatch(self, crash_first: bool) -> str:
+        """Advance B asks for the same action after A's request exists, before A logs it."""
+        send = raw(json.dumps({"type": "tool_call", "tool": "send_message", "args": SEND_ARGS}))
+        real = self.gate.dispatch
+        opened = []
+
+        def overlapping(call, run_id):
+            result = real(call, run_id)
+            opened.append(result.approval_id)
+            self.gate.dispatch = real
+            self.env.store.add_fact(run_id, "later-source", SEND_ARGS["body"], "model",
+                                    self.clock())
+            Orchestrator(self.env.store, self.gate, ScriptedPlanner([send]), self.clock,
+                         "second task").advance(run_id)
+            if crash_first:
+                raise SimulatedCrash()
+            return result
+
+        self.gate.dispatch = overlapping
+        first = Orchestrator(self.env.store, self.gate, ScriptedPlanner([send]), self.clock,
+                             "first task")
+        if crash_first:
+            with self.assertRaises(SimulatedCrash):
+                first.advance(self.run_id)
+        else:
+            first.advance(self.run_id)
+        return opened[0]
+
+    def test_a_later_hold_of_the_same_request_does_not_replace_its_sources(self) -> None:
+        approval_id = self._second_advance_inside_first_dispatch(crash_first=False)
+        view = self.view(approval_id)
+        self.assertEqual(view["snapshot"]["task"], "first task")
+        items = {item["argument"]: item for item in view["arguments"]}
+        self.assertEqual(items["body"]["matches"], [])
+
+    def test_sources_are_unavailable_when_the_opening_turn_was_never_logged(self) -> None:
+        approval_id = self._second_advance_inside_first_dispatch(crash_first=True)
+        view = self.view(approval_id)
+        self.assertEqual(view["snapshot_status"], "unavailable")
+        self.assertIn("Snapshot unavailable", self.prompt(approval_id))
+
+    def test_planner_input_carries_no_bookkeeping_fields(self) -> None:
+        """Link fields must not grow the context that the 16,000-character cap measures."""
+        seen = []
+
+        class Spy:
+            def next_action(self, context):
+                seen.append(context)
+                if len(seen) == 1:
+                    return json.dumps({"type": "tool_call", "tool": "draft_message",
+                                       "args": SEND_ARGS})
+                return json.dumps({"type": "finish", "message": "done"})
+
+        Orchestrator(self.env.store, self.gate, Spy(), self.clock, "task").advance(self.run_id)
+        self.assertEqual(len(seen[1]["observations"]), 1)
+        self.assertEqual(sorted(seen[1]["observations"][0]), [
+            "approval_id", "args", "detail", "kind", "outcome", "output", "status", "tool",
+            "untrusted"])
+
+    def test_snapshot_does_not_initialise_an_empty_or_lone_database(self) -> None:
+        empty = self.home / "empty-db"
+        empty.mkdir()
+        (empty / "agent.db").write_bytes(b"")
+        result = cli(empty, "snapshot", "missing", "--json")
+        self.assertEqual(result.returncode, core.EXIT_ERROR)
+        self.assertEqual(sorted(p.name for p in empty.iterdir()), ["agent.db"])
+        self.assertEqual((empty / "agent.db").stat().st_size, 0)
+
+        approval_id = self.propose(task="on track")
+        lone = self.home / "lone-db"
+        lone.mkdir()
+        (lone / "agent.db").write_bytes((self.home / "agent.db").read_bytes())
+        before = (lone / "agent.db").read_bytes()
+        result = cli(lone, "snapshot", approval_id, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["approval_id"], approval_id)
+        self.assertEqual(sorted(p.name for p in lone.iterdir()), ["agent.db"])
+        self.assertEqual((lone / "agent.db").read_bytes(), before)
 
     def test_snapshot_of_a_home_with_no_state_creates_nothing(self) -> None:
         home = self.home / "never-used"

@@ -83,11 +83,17 @@ MUTANTS = [
     ("nesting_limit_removed", "hitl_agent/actions.py",
      "if _nested_deeper_than(data, MAX_NESTING_DEPTH):", "if False:"),
     ("proposal_turn_ignored", "hitl_agent/provenance.py",
-     'if "model_turn" not in observation:', "if True:"),
+     'if "proposal_turn" not in observation:', "if True:"),
+    ("later_hold_replaces_sources", "hitl_agent/orchestrator.py",
+     '"proposal_turn": turn if result.opened_request else None,', '"proposal_turn": turn,'),
+    ("link_fields_sent_to_planner", "hitl_agent/orchestrator.py",
+     'BOOKKEEPING_FIELDS = ("proposal_turn",)', "BOOKKEEPING_FIELDS = ()"),
     ("nested_types_conflated", "hitl_agent/provenance.py",
      "return canonical_json(value) == canonical_json(candidate)", "return value == candidate"),
     ("snapshot_creates_state", "hitl_agent/cli.py",
-     'if args.command == "snapshot" and not (home / "agent.db").is_file():', "if False:"),
+     'if args.command == "snapshot":', "if False:"),
+    ("snapshot_opens_state_for_writing", "hitl_agent/core.py",
+     "store = Store.read_only(path)", "store = Store(path)"),
 ]
 
 

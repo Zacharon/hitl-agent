@@ -58,11 +58,12 @@ def main(argv: list[str] | None = None) -> int:
     env = None
     try:
         home = args.home or core.default_home()
-        if args.command == "snapshot" and not (home / "agent.db").is_file():
-            # Read-only command: do not create a state directory to report nothing.
-            raise core.CommandError(f"no approval with id {args.approval_id}: no state in {home}")
-        env = core.Env(home)
-        result = _dispatch(args, env)
+        if args.command == "snapshot":
+            # Read-only command: it opens no writable environment at all.
+            result = core.cmd_snapshot_read_only(home, args.approval_id)
+        else:
+            env = core.Env(home)
+            result = _dispatch(args, env)
     except (core.CommandError, sqlite3.Error, OSError) as exc:
         message = str(exc)
         if args.json:

@@ -12,6 +12,9 @@ from .provenance import model_observation
 from .store import Store
 
 MAX_STEPS_PER_ADVANCE = 16
+# Stored for the approval display only. Never sent to the planner, so they do not
+# change what it sees or the size of the context the snapshot cap measures.
+BOOKKEEPING_FIELDS = ("proposal_turn",)
 
 COMPLETED = "completed"
 PAUSED = "paused"
@@ -67,9 +70,9 @@ class Orchestrator:
                     "approval_id": result.approval_id,
                     "output": result.output,
                     "untrusted": True,
-                    # The model turn that asked for this action, so a hold is tied to
-                    # its own proposal even if another advance logged a turn since.
-                    "model_turn": turn,
+                    # The model turn that opened this request, so its sources stay tied
+                    # to it even if another advance logged a turn or held it again since.
+                    "proposal_turn": turn if result.opened_request else None,
                 },
                 self.clock(),
             )
@@ -85,7 +88,8 @@ class Orchestrator:
             "task": self.task,
             "memory_untrusted": self.store.facts(),
             "observations": [
-                o for o in self.store.observations(run_id) if o["kind"] != "model_output"
+                {key: value for key, value in o.items() if key not in BOOKKEEPING_FIELDS}
+                for o in self.store.observations(run_id) if o["kind"] != "model_output"
             ],
         }
 

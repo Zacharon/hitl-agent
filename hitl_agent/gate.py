@@ -36,6 +36,8 @@ class DispatchResult:
     detail: str = ""
     approval_id: str | None = None
     output: dict[str, Any] | None = field(default=None)
+    # True only for the dispatch that created this pending request.
+    opened_request: bool = False
 
 
 def requires_approval(spec: ToolSpec | None) -> bool:
@@ -112,7 +114,8 @@ class Gate:
                     now + PENDING_TTL_SECONDS,
                 )
                 self._receipt(call, run_id, digest, approval_id, "held_for_approval")
-                return DispatchResult(HELD, "held_for_approval", approval_id=approval_id)
+                return DispatchResult(HELD, "held_for_approval", approval_id=approval_id,
+                                      opened_request=True)
             if row.status == "pending":
                 return DispatchResult(HELD, "held_for_approval", approval_id=row.id)
             if row.status == "denied":

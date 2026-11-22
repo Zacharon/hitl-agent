@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 28,
-  "mutants_killed": 28,
+  "mutants_total": 31,
+  "mutants_killed": 31,
   "survivors": [],
   "results": [
     {
@@ -132,7 +132,17 @@
     {
       "mutant": "proposal_turn_ignored",
       "killed": true,
-      "caught_by": "tests.test_provenance.ProvenanceTests.test_a_turn_logged_between_proposal_and_hold_is_not_used"
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_a_later_hold_of_the_same_request_does_not_replace_its_sources"
+    },
+    {
+      "mutant": "later_hold_replaces_sources",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_a_later_hold_of_the_same_request_does_not_replace_its_sources"
+    },
+    {
+      "mutant": "link_fields_sent_to_planner",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_planner_input_carries_no_bookkeeping_fields"
     },
     {
       "mutant": "nested_types_conflated",
@@ -142,7 +152,12 @@
     {
       "mutant": "snapshot_creates_state",
       "killed": true,
-      "caught_by": "tests.test_provenance.ProvenanceTests.test_snapshot_of_a_home_with_no_state_creates_nothing"
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_snapshot_does_not_initialise_an_empty_or_lone_database"
+    },
+    {
+      "mutant": "snapshot_opens_state_for_writing",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_snapshot_does_not_initialise_an_empty_or_lone_database"
     }
   ]
 }

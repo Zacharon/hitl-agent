@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -165,13 +166,31 @@ def cmd_pending(env: Env) -> CommandResult:
     return CommandResult(True, data, "\n\n".join(blocks))
 
 
-def cmd_snapshot(env: Env, approval_id: str) -> CommandResult:
+def snapshot_from_store(store: Store, approval_id: str) -> CommandResult:
     """Inspect retained sources without granting, resuming, or writing state."""
-    row = env.store.get_approval(approval_id)
+    row = store.get_approval(approval_id)
     if row is None:
         raise CommandError(f"no approval with id {approval_id}")
-    view = snapshot_view(env.store, row)
+    view = snapshot_view(store, row)
     return CommandResult(True, view, snapshot_text(view))
+
+
+def cmd_snapshot(env: Env, approval_id: str) -> CommandResult:
+    return snapshot_from_store(env.store, approval_id)
+
+
+def cmd_snapshot_read_only(home: Path, approval_id: str) -> CommandResult:
+    """The CLI path: open existing state read-only, so a read creates nothing."""
+    path = home / "agent.db"
+    if not path.is_file():
+        raise CommandError(f"no approval with id {approval_id}: no state in {home}")
+    store = Store.read_only(path)
+    try:
+        return snapshot_from_store(store, approval_id)
+    except sqlite3.DatabaseError as exc:
+        raise CommandError(f"no readable state in {home}: {exc}") from exc
+    finally:
+        store.close()
 
 
 def _after_decision(env: Env, decision_ok: bool, run_id: str | None, data: dict[str, Any],
