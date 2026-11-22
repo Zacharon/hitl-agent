@@ -18,11 +18,9 @@ needed for the walkthrough, but GitHub shows an HTML file as source, so open it 
 clone or a download. The capture is from the real deterministic demo; its
 planner and human terminal are simulated.
 
-This is a small executable slice of the workflow described in the public
-[AEOS architecture](https://github.com/Zacharon/AEOS/blob/main/docs/ARCHITECTURE.md):
-select bounded work, review evidence, authorize an exact proposal, keep a receipt.
-It is a standalone implementation, with no runtime connection to that system.
-See [the comparison and verification limits](reports/implementation_session.md).
+It is a small executable slice of a bounded-work approval workflow: select bounded
+work, review evidence, authorize an exact proposal, keep a receipt. It is a
+standalone implementation. See [the verification limits](reports/implementation_session.md).
 
 ## What broke and how it was caught
 
