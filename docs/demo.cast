@@ -100,7 +100,7 @@
 [7.84, "o", "! \"body\": tool result\r\n"]
 [7.92, "o", "! \"subject\": tool result\r\n"]
 [8.0, "o", "! \"to\": tool result\r\n"]
-[8.08, "o", "105 more lines; full retained snapshot (same --home):\r\n"]
+[8.08, "o", "108 more lines; full retained snapshot (same --home):\r\n"]
 [8.16, "o", "  python -m hitl_agent snapshot apr-0001\r\n"]
 [8.24, "o", "Approval apr-0001 (run run-0001) asks to perform exactly this action:\r\n"]
 [8.32, "o", "{\r\n"]

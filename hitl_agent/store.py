@@ -170,11 +170,19 @@ class Store:
         )
 
     # observations ---------------------------------------------------------
-    def add_observation(self, run_id: str, kind: str, body: dict[str, Any], now: int) -> None:
-        self.conn.execute(
+    def add_observation(self, run_id: str, kind: str, body: dict[str, Any], now: int) -> int:
+        cursor = self.conn.execute(
             "INSERT INTO observations (run_id, kind, body, ts) VALUES (?, ?, ?, ?)",
             (run_id, kind, json.dumps(body, sort_keys=True), now),
         )
+        return int(cursor.lastrowid)
+
+    def observation(self, run_id: str, observation_id: int) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT kind, body FROM observations WHERE run_id = ? AND id = ?",
+            (run_id, observation_id),
+        ).fetchone()
+        return {"kind": row["kind"], **json.loads(row["body"])} if row else None
 
     def observations(self, run_id: str) -> list[dict[str, Any]]:
         rows = self.conn.execute(

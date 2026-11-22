@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
+from .canonical import canonical_json
 from .store import Approval, Store
 
 MODEL_TEXT_LIMIT = 4_000
@@ -41,7 +42,10 @@ def _proposal_output(store: Store, row: Approval) -> dict[str, Any]:
             previous = observation
         elif (observation.get("approval_id") == row.id
               and observation.get("outcome") == "held_for_approval"):
-            return previous
+            if "model_turn" not in observation:
+                return previous  # rows written before turns were recorded
+            turn = store.observation(row.run_id, observation["model_turn"])
+            return turn if turn is not None and turn["kind"] == "model_output" else {}
     return {}
 
 
@@ -56,12 +60,20 @@ def _values(data: Any) -> Iterator[Any]:
             yield from _values(value)
 
 
+def _same_value(value: Any, candidate: Any) -> bool:
+    """Equal as JSON, so True never equals 1, even inside a list."""
+    try:
+        return canonical_json(value) == canonical_json(candidate)
+    except (TypeError, ValueError):
+        return False
+
+
 def _matches(value: Any, source: Any) -> bool:
     if value == "":
         return False
     return any(
         (value in candidate if isinstance(value, str) and isinstance(candidate, str)
-         else type(value) is type(candidate) and value == candidate)
+         else not isinstance(value, str) and _same_value(value, candidate))
         for candidate in _values(source)
     )
 
@@ -116,10 +128,8 @@ def approval_provenance(store: Store, row: Approval) -> str:
     lines = ["Sources: exact matches are not proof of cause."]
     if view["snapshot_status"] != "available":
         lines.append(f"Snapshot {view['snapshot_status']}; source absence cannot be checked.")
-    items = view["arguments"]
-    if len(items) > ARGUMENT_LINES:
-        # The block stays short, so flagged arguments take the listed lines first.
-        items = sorted(items, key=lambda item: not item["untrusted_match"])
+    # Flagged arguments come first, so a warning never sits below the short block.
+    items = sorted(view["arguments"], key=lambda item: not item["untrusted_match"])
     for item in items[:ARGUMENT_LINES]:
         key = json.dumps(item["argument"], ensure_ascii=True)
         key = key if len(key) <= 20 else key[:17] + "..."

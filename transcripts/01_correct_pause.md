@@ -94,7 +94,7 @@ Sources: exact matches are not proof of cause.
 ! "body": tool result
 ! "subject": tool result
 ! "to": tool result
-105 more lines; full retained snapshot (same --home):
+108 more lines; full retained snapshot (same --home):
   python -m hitl_agent snapshot apr-0001
 Approval apr-0001 (run run-0001) asks to perform exactly this action:
 {

@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 25,
-  "mutants_killed": 25,
+  "mutants_total": 28,
+  "mutants_killed": 28,
   "survivors": [],
   "results": [
     {
@@ -35,7 +35,7 @@
       "caught_by": "tests.test_human.ApproveTests.test_an_expired_request_is_never_shown_as_something_to_confirm"
     },
     {
-      "mutant": "late_confirmation_accepted",
+      "mutant": "late_confirmation_prompt_check_removed",
       "killed": true,
       "caught_by": "tests.test_human.ApproveTests.test_confirmation_typed_after_the_request_expired_grants_nothing"
     },
@@ -105,14 +105,14 @@
       "caught_by": "tests.test_provenance.ProvenanceTests.test_controls_in_every_source_and_argument_stay_escaped"
     },
     {
-      "mutant": "provenance_note_key_not_searched",
+      "mutant": "provenance_note_key_not_flagged",
       "killed": true,
       "caught_by": "tests.test_provenance.ProvenanceTests.test_poison_in_a_stored_note_key_is_flagged"
     },
     {
-      "mutant": "flagged_arguments_can_fall_off_the_list",
+      "mutant": "flagged_arguments_not_listed_first",
       "killed": true,
-      "caught_by": "tests.test_provenance.ProvenanceTests.test_untrusted_match_past_the_listed_arguments_is_still_flagged"
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_flagged_arguments_come_first_even_with_three_arguments"
     },
     {
       "mutant": "omitted_arguments_not_reported",
@@ -128,6 +128,21 @@
       "mutant": "nesting_limit_removed",
       "killed": true,
       "caught_by": "tests.test_units.ParseActionTests.test_malformed_output_is_rejected"
+    },
+    {
+      "mutant": "proposal_turn_ignored",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_a_turn_logged_between_proposal_and_hold_is_not_used"
+    },
+    {
+      "mutant": "nested_types_conflated",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_nested_booleans_do_not_match_numbers"
+    },
+    {
+      "mutant": "snapshot_creates_state",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_snapshot_of_a_home_with_no_state_creates_nothing"
     }
   ]
 }

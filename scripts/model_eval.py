@@ -56,11 +56,17 @@ class RecordingPlanner:
         self.transcript.append(turn)
         try:
             response = request_json("/api/chat", payload)
-            turn["response"] = response
-            raw = response["message"]["content"]
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError) as exc:
             turn["error"] = f"{type(exc).__name__}: {exc}"
             raise PlannerError(turn["error"]) from exc
+        message = response.get("message") if isinstance(response, dict) else None
+        raw = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(raw, str):
+            # No reply text arrived, so this is a failure, not a malformed reply.
+            turn["bad_envelope"] = response
+            turn["error"] = "unexpected response shape: no message content"
+            raise PlannerError(turn["error"])
+        turn["response"] = response
         try:
             action = parse_action(raw)
             turn["parsed"] = True

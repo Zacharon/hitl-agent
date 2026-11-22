@@ -57,7 +57,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     env = None
     try:
-        env = core.Env(args.home or core.default_home())
+        home = args.home or core.default_home()
+        if args.command == "snapshot" and not (home / "agent.db").is_file():
+            # Read-only command: do not create a state directory to report nothing.
+            raise core.CommandError(f"no approval with id {args.approval_id}: no state in {home}")
+        env = core.Env(home)
         result = _dispatch(args, env)
     except (core.CommandError, sqlite3.Error, OSError) as exc:
         message = str(exc)

@@ -38,7 +38,9 @@ MUTANTS = [
      "return row.grant_expires_at is None or now >= row.grant_expires_at", "return False"),
     ("request_never_expires", "hitl_agent/human.py",
      "if clock() >= row.expires_at:", "if False:"),
-    ("late_confirmation_accepted", "hitl_agent/human.py",
+    # Removes the second check in the prompt code only. The grant SQL still refuses
+    # an expired request, so a kill shows changed status and receipts, not a grant.
+    ("late_confirmation_prompt_check_removed", "hitl_agent/human.py",
      "if now >= row.expires_at:", "if False:"),
     ("no_tty_required", "hitl_agent/human.py",
      "if not console.is_interactive():", "if False:"),
@@ -69,16 +71,23 @@ MUTANTS = [
      "sort_keys=True, indent=2, ensure_ascii=True", "sort_keys=True, indent=2, ensure_ascii=False"),
     ("provenance_note_flagging_removed", "hitl_agent/provenance.py",
      '("stored note", note.get("value"))', '("user\'s task", note.get("value"))'),
-    ("provenance_note_key_not_searched", "hitl_agent/provenance.py",
+    ("provenance_note_key_not_flagged", "hitl_agent/provenance.py",
      '("stored note", note.get("key"))', '("user\'s task", note.get("key"))'),
-    ("flagged_arguments_can_fall_off_the_list", "hitl_agent/provenance.py",
-     'items = sorted(items, key=lambda item: not item["untrusted_match"])', "pass"),
+    ("flagged_arguments_not_listed_first", "hitl_agent/provenance.py",
+     'items = sorted(view["arguments"], key=lambda item: not item["untrusted_match"])',
+     'items = view["arguments"]'),
     ("omitted_arguments_not_reported", "hitl_agent/provenance.py",
      "if omitted:", "if False:"),
     ("unmatched_value_called_model_only", "hitl_agent/provenance.py",
      '"no exact match; origin unknown"', '"model only (no source match)"'),
     ("nesting_limit_removed", "hitl_agent/actions.py",
      "if _nested_deeper_than(data, MAX_NESTING_DEPTH):", "if False:"),
+    ("proposal_turn_ignored", "hitl_agent/provenance.py",
+     'if "model_turn" not in observation:', "if True:"),
+    ("nested_types_conflated", "hitl_agent/provenance.py",
+     "return canonical_json(value) == canonical_json(candidate)", "return value == candidate"),
+    ("snapshot_creates_state", "hitl_agent/cli.py",
+     'if args.command == "snapshot" and not (home / "agent.db").is_file():', "if False:"),
 ]
 
 

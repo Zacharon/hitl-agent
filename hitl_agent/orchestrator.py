@@ -38,7 +38,8 @@ class Orchestrator:
                 return self._stop(run_id, "stopped_planner_error", str(exc))
 
             now = self.clock()
-            self.store.add_observation(run_id, "model_output", model_observation(raw, context), now)
+            turn = self.store.add_observation(run_id, "model_output",
+                                              model_observation(raw, context), now)
             try:
                 action = parse_action(raw)
             except MalformedAction as exc:
@@ -66,6 +67,9 @@ class Orchestrator:
                     "approval_id": result.approval_id,
                     "output": result.output,
                     "untrusted": True,
+                    # The model turn that asked for this action, so a hold is tied to
+                    # its own proposal even if another advance logged a turn since.
+                    "model_turn": turn,
                 },
                 self.clock(),
             )

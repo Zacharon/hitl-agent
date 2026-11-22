@@ -57,6 +57,11 @@ def model_results() -> str:
     )
 
 
+def _strip_line_ends(text: str) -> str:
+    """The prompt ends in a space before the cursor; the page does not need it."""
+    return "\n".join(line.rstrip() for line in text.splitlines())
+
+
 def build_page(success: str, malicious: str) -> str:
     """Make the exact approval prompt the page's central evidence."""
     prompt = re.search(r"prompt shown:\*\*\n\n```text\n(.*?)\n```", success, re.DOTALL)
@@ -124,7 +129,7 @@ stored note or tool result</strong>: either can carry poisoned text. A match is
 not proof of cause. In this run all three lines are flagged because the planner
 drafted the message first, and the draft tool returns its input as a tool result.
 The hash and confirmation code bind only the exact action.</p>
-<pre>""" + html.escape(prompt.group(1)) + """</pre>
+<pre>""" + html.escape(_strip_line_ends(prompt.group(1))) + """</pre>
 <p>This is the real deterministic demo output. Its planner and terminal are
 simulated. The CLI requires a terminal but does not authenticate a person.</p>
 <p>Inspect retained sources with <code>python -m hitl_agent snapshot &lt;id&gt;</code>

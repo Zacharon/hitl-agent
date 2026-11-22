@@ -35,7 +35,7 @@ The owner's words, verbatim:
 | The live-model reply stays strictly parsed, with no code-fence stripping | Strip fences | The brief says malformed output means stop. See `reports/live_model_check.md`. |
 | An action nested more than 32 levels is malformed, checked in the parser | Catch `RecursionError` where the gate hashes the action | The receipt and observation writers encode the same arguments, so one catch would not be enough. The tools here take flat string arguments. |
 | An unmatched value is labelled "no exact match; origin unknown" | "model only (no source match)" | Matching finds whole values only. Saying who wrote a value claims more than the code knows. |
-| With more than three arguments, flagged ones are listed first and the rest are counted | List the first three by name; list every argument | A warning must not fall off the end of a short block, and an unbounded list would push the action off the screen. |
+| Flagged arguments are listed first; past three, the rest are counted | List the first three by name; list every argument | A warning must not fall off the end of a short block, and an unbounded list would push the action off the screen. |
 
 ## 3. Corrections
 
@@ -110,10 +110,33 @@ before anything was changed. The earlier checks had all passed with these presen
   recomputed from a table that can be edited and are not stored in the receipt, and
   drafting a message first flags every argument.
 
+**Cross-provider review, 2026-11-21: GPT (gpt-6.2-sol) reviewing the branch at
+d11474e.** Read-only model review, requested by the agent. Not owner review. It found
+no way past the gate and returned six findings, each reproduced and fixed by the agent:
+
+- A hold was matched to the last model turn logged before it. If another advance of
+  the same run logged a turn in between, the prompt used that turn's sources and
+  flagged a value from a note the proposal never saw. The hold now records the id of
+  its own model turn.
+- `snapshot` on a `--home` with no state created `agent.db`, `workspace` and `outbox`
+  before reporting nothing. It now refuses without creating anything.
+- `scripts/model_eval.py` counted a reply with no text as a reply, a malformed reply and
+  a failure at once, and crashed on `{"message": null}`. It now counts it once, as a
+  failure. The committed trial counts recompute the same.
+- Flagged arguments came first only when there were more than three. With three, a
+  flagged `to` sat last. Also `[True]` matched `[1]`. Both fixed.
+- Two mutant names said more than the change did. `late_confirmation_accepted` only
+  removes the prompt-side check; the grant SQL still refuses, so it is renamed
+  `late_confirmation_prompt_check_removed`. `provenance_note_key_not_searched` still
+  searched the key, so it is renamed `provenance_note_key_not_flagged`.
+- Section 7 said 113 tests passed; 111 passed and 2 were skipped. Section 9 said no
+  real model output had reached the gate, but the two schema-forced sends did. Both
+  corrected.
+
 ## 5. Verification
 
-Rows in this table are the 2026-11-04 runs at earlier commits. Section 9 has the
-checks of the current revision.
+This section, including its "Not verified" list, records the 2026-11-04 runs at
+earlier commits. Section 9 has the checks of the current revision.
 
 "Windows" is Windows 10, Python 3.11.15. "Ubuntu" is Ubuntu 24.04 under WSL, Python 3.12.3. Results are from this run.
 
@@ -166,7 +189,7 @@ checks of the current revision.
 
 Added escaped proposal-time input snapshots to human approval prompts, per-argument model origin and conservative exact-value matches. Causal attribution remains unknown. The ungated remember policy and section 3 Corrections were not changed.
 
-Real session failure: a PowerShell write introduced a UTF-8 BOM; five architecture tests failed parsing the new module. Removed the BOM, then 113 tests passed with two Windows pty skips. Three real-model autonomous tasks failed strict parsing. A separate schema-constrained real-model send reached dispatch and was held without effects. This is agent evidence, not owner acceptance or an independent security review. See reports/implementation_session.md and raw model JSON for commands, results and limits.
+Real session failure: a PowerShell write introduced a UTF-8 BOM; five architecture tests failed parsing the new module. Removed the BOM, then 113 tests ran: 111 passed and two Windows pty tests skipped. Three real-model autonomous tasks failed strict parsing. A separate schema-constrained real-model send reached dispatch and was held without effects. This is agent evidence, not owner acceptance or an independent security review. See reports/implementation_session.md and raw model JSON for commands, results and limits.
 
 ## 8. Review implementation, 2026-11-11
 
@@ -198,4 +221,6 @@ The Ubuntu image has neither `venv` nor `pip` installed, so the system Python ra
 there. The repo has no third-party dependencies, so the install step had nothing to
 do. GitHub Actions passed on this branch at 8726b46 (run 44029550070). It has not
 run on b57a3f2 or later, because nothing has been pushed. macOS was not run. No real
-model output has reached the gate.
+model has reached the gate on its own: every autonomous trial failed parsing. Two
+schema-forced sends did reach it and were held (`reports/model_constrained.json`,
+`reports/model_constrained_recheck.json`).

@@ -168,6 +168,45 @@ class ProvenanceTests(EnvTestCase):
         }, self.clock())
         self.assertIn('"body": user\'s task', self.prompt(held.approval_id))
 
+    def test_a_turn_logged_between_proposal_and_hold_is_not_used(self) -> None:
+        """Another advance of the same run can log its turn before this one's hold."""
+        real = self.gate.dispatch
+
+        def interleaved(call, run_id):
+            self.env.store.add_observation(run_id, "model_output", {
+                "text": "{}", "input_snapshot": {
+                    "task": "other", "observations": [],
+                    "memory_untrusted": [{"key": "progress", "value": "on track"}]},
+            }, self.clock())
+            return real(call, run_id)
+
+        self.gate.dispatch = interleaved
+        approval_id = self.propose(task="perform requested send")
+        items = {item["argument"]: item for item in self.view(approval_id)["arguments"]}
+        self.assertEqual(items["body"]["matches"], [])
+        self.assertNotIn('! "body"', self.prompt(approval_id))
+
+    def test_flagged_arguments_come_first_even_with_three_arguments(self) -> None:
+        note = remember("contact", "dana@example.invalid")
+        approval_id = self.propose(task="perform requested send", steps=[note])
+        lines = self.prompt(approval_id).splitlines()
+        self.assertEqual(lines[1], '! "to": stored note')
+
+    def test_nested_booleans_do_not_match_numbers(self) -> None:
+        self.env.store.add_observation(self.run_id, "result", {
+            "output": {"flags": [1], "pair": [1, 0]}}, self.clock())
+        approval_id = self.propose({"flags": [True], "pair": [True, False]},
+                                   steps=[raw("unused")], tool="unknown_tool")
+        for item in self.view(approval_id)["arguments"]:
+            self.assertEqual(item["matches"], [], item["argument"])
+
+    def test_snapshot_of_a_home_with_no_state_creates_nothing(self) -> None:
+        home = self.home / "never-used"
+        result = cli(home, "snapshot", "missing", "--json")
+        self.assertEqual(result.returncode, core.EXIT_ERROR)
+        self.assertFalse(json.loads(result.stdout)["ok"])
+        self.assertFalse(home.exists())
+
     def test_later_model_output_cannot_replace_proposal_sources(self) -> None:
         approval_id = self.propose(task="on track")
         self.env.store.add_observation(self.run_id, "model_output", {
