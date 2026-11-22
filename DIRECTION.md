@@ -178,3 +178,24 @@ policy is unchanged and remains an open owner decision. Section 3 was preserved.
 See [the review evidence](reports/implementation_review.md) for current commands,
 counts, model failures, visual evidence and unverified acceptance gates. Section 5
 and section 7 above describe their earlier runs, not checks of this revision.
+
+## 9. Pre-merge check, 2026-11-20
+
+Checks of commit b57a3f2, the fixes listed at the end of section 4. Each run used a
+new clone and, on Windows, a new venv. These are agent checks, not owner review.
+
+| Claim | Command | Result |
+|---|---|---|
+| Tests pass | `python -m unittest discover -s tests -t .` | Windows, Python 3.11.15 and 3.13.15: 134 run, 2 skipped (pty), OK. Ubuntu 24.04 under WSL, Python 3.12.3: 134 run, 0 skipped, OK. |
+| Demo runs and transcripts match | `python demo.py`, then `git status` | Exit 0 on all three. Working tree unchanged. |
+| Walkthrough and cast match the demo | `python scripts/capture_demo.py`, then `git status` | Exit 0 on Python 3.13.15. Working tree unchanged. |
+| README numbers | `python scripts/numbers.py --check` | Exit 0 on all three. |
+| Mutation results | `python scripts/mutation_check.py` | Windows, Python 3.11.15: baseline passed, 25 of 25 killed. |
+| Each new test fails without its fix | `python scripts/mutation_check.py --only <name>` for the five new mutants; `tests.test_docs` against the DIRECTION.md of 8726b46 | Every new mutant killed by the test written for it. Both `test_docs` tests fail on the damaged file. |
+| A pseudo-terminal passes the check | `tests.test_human.RealTerminalTests` on Ubuntu; `python scripts/windows_console_check.py` with pywinpty 3.1.2 in a throwaway venv | Both pass. Right code: exit 0, one outbox file. Wrong code: exit 4, empty outbox. |
+
+The Ubuntu image has neither `venv` nor `pip` installed, so the system Python ran
+there. The repo has no third-party dependencies, so the install step had nothing to
+do. GitHub Actions passed on this branch at 8726b46 (run 44029550070). It has not
+run on b57a3f2 or later, because nothing has been pushed. macOS was not run. No real
+model output has reached the gate.
