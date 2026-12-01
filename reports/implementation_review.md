@@ -119,7 +119,7 @@ not shared-browser, physical-phone, keyboard-interaction or owner usability proo
 | Receipts | PASS for the existing local contract: full suite covers atomic effects/state/receipts. New snapshot read adds no receipt or grant. Receipts remain unsigned. |
 
 These partial gates prevent an overall feature-acceptance or security-certification
-claim. Independent H3 post-fix review NOT RUN (task explicitly forbids subagents).
+claim. Independent cross-vendor review of the fix NOT RUN (the task did not allow a second agent).
 Fresh clone, Linux, macOS, CI, real human approval, hosted deployment and production
 behavior NOT RUN for this revision.
 
