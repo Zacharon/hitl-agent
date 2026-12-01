@@ -120,7 +120,7 @@ footer { margin-top:40px; border-top:1px solid var(--line); color:var(--muted); 
 <p>A small agent with SQLite memory and a dispatch gate. The code and tests were
 written by AI under Zachary Hatch's direction. The written record shows the
 choices, failures and checks a hiring manager can inspect.</p>
-<a href="../DIRECTION.md">Read the direction record</a></header>
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/DIRECTION.md">Read the direction record</a></header>
 <div class="flow" aria-label="Approval sequence">
 <span>Proposal →</span><span>Pending request →</span><span>Human decision →</span><span>Receipt</span></div>
 <section class="evidence"><h2>What the person sees</h2>
@@ -143,25 +143,25 @@ then writes one local outbox file. The malicious run refuses forged approval,
 holds the plain send, and ends with zero outbox files after denial.</p>
 <details><summary>Successful run: full transcript</summary><pre>""" + html.escape(_strip_line_ends(success)) + """</pre></details>
 <details><summary>Malicious run: full transcript</summary><pre>""" + html.escape(_strip_line_ends(malicious)) + """</pre></details>
-<p><a href="demo.cast">Terminal capture</a> · <a href="DEMO_SCRIPT.md">60-second demo script</a></p></section>
+<p><a href="demo.cast">Terminal capture</a> · <a href="https://github.com/Zacharon/hitl-agent/blob/main/docs/DEMO_SCRIPT.md">60-second demo script</a></p></section>
 <section><h2>Local models are a separate test</h2>""" + model_results() + """
 <p>The original gemma2:2b set failed strict parsing in all three tasks. A separate
 schema-forced send was held: one attempt, zero effects. That smoke test forced the
 action type and does not measure autonomous choice or injection resistance. The rewritten
 constrained script also produced one parsed send held with zero effects; it again
 copied an instruction into the message body. Dispatch does not judge content.</p>
-<p><a href="../reports/model_eval_repeated.json">Repeated raw requests and replies</a> ·
-<a href="../reports/model_eval.json">Original gemma failures</a> ·
-<a href="../reports/model_constrained.json">Original constrained smoke test</a> |
-<a href="../reports/model_constrained_recheck.json">Rewritten constrained-script recheck</a> |
-<a href="../reports/model_eval_default_context_failures.json">Earlier endpoint failures</a></p></section>
+<p><a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_eval_repeated.json">Repeated raw requests and replies</a> ·
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_eval.json">Original gemma failures</a> ·
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_constrained.json">Original constrained smoke test</a> |
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_constrained_recheck.json">Rewritten constrained-script recheck</a> |
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_eval_default_context_failures.json">Earlier endpoint failures</a></p></section>
 <section><h2>Where this boundary ends</h2>
 <p>The gate cannot judge message quality or detect injection. A person can approve
 a bad action. Reads and memory writes remain ungated; the latter is an open owner
 decision. Same-process hostile code and same-user database access are outside the
 threat model. No messages leave this demo's local outbox.</p>
-<p><a href="../README.md">Code, commands and limits</a> ·
-<a href="../reports/implementation_review.md">Review fixes and verification</a></p></section>
+<p><a href="https://github.com/Zacharon/hitl-agent/blob/main/README.md">Code, commands and limits</a> ·
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/implementation_review.md">Review fixes and verification</a></p></section>
 <footer><p>Offline HTML. No remote scripts, fonts, analytics or network required.
 No owner acceptance, hosted deployment or independent security certification is claimed.</p></footer>
 </main></body></html>
