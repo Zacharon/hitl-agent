@@ -1,10 +1,10 @@
 # hitl-agent
 
-An agent that does work and stops to ask at the right moment.
+A local agent that asks for human approval before running tools that change state.
 
-This is a small local agent with five tools and a SQLite memory. Tools that only
-read run freely. Tools with a side effect run only after a person confirms that
-exact action. The rule is enforced in the tool-dispatch code, not in a prompt.
+The agent has five tools and uses SQLite for memory. Read-only tools run
+without approval. The dispatcher requires a person to approve each exact
+action that has a side effect.
 
 The code and tests were written by an AI agent under the direction of Zachary
 Hatch. All data in this repo is synthetic. [DIRECTION.md](DIRECTION.md) records the
@@ -12,11 +12,11 @@ brief, the decisions, what went wrong, and how each claim was checked.
 
 ## See it in 60 seconds
 
-Open [the offline walkthrough](docs/index.html), read the [demo script](docs/DEMO_SCRIPT.md),
-or replay [the terminal capture](docs/demo.cast) in an asciicast player. No install is
-needed for the walkthrough, but GitHub shows an HTML file as source, so open it from a
-clone or a download. The capture is from the real deterministic demo; its
-planner and human terminal are simulated.
+Open the [hosted walkthrough](https://zacharon.github.io/hitl-agent/) to see how
+the agent handles an approval and a denial. For a local copy, open
+[`docs/index.html`](docs/index.html) in a browser. You can also read the
+[demo script](docs/DEMO_SCRIPT.md) or replay the [terminal capture](docs/demo.cast).
+The capture uses a scripted planner and a simulated human terminal.
 
 It is a small executable slice of a bounded-work approval workflow: select bounded
 work, review evidence, authorize an exact proposal, keep a receipt. It is a
