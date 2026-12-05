@@ -4,8 +4,8 @@
 
 | Item | Verified value |
 |---|---|
-| Assigned Git root | `C:/Users/zacha/Workspace/_worktrees/arch-20261127/hitl-agent` |
-| Common Git directory | `C:/Users/zacha/Workspace/50_Experiments/Portfolio_20261104/hitl-agent/.git` |
+| Assigned Git root | `<workspace>/_worktrees/arch-20261127/hitl-agent` |
+| Common Git directory | `<workspace>/50_Experiments/Portfolio_20261104/hitl-agent/.git` |
 | Work branch and assigned base | `arch/normalize-20261127` at `ddb95ecb775b74067f080c0c7395bfab83964a11`, also the local `main` and `origin/main` refs |
 | Canonical checkout | `improve/approval-provenance-demo` at `8244ff1ed7e7320c6fbafa193a00d22573191f79`. Read-only status showed zero tracked or untracked changes before edits. Git's ownership check required a one-command `safe.directory` option for that status. |
 | Divergence | The merge base is `ddb95ec`. The candidate contains twelve further commits and changes 32 paths. The two demo batch files were identical across both refs before the edit. |
