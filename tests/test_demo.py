@@ -1,10 +1,13 @@
 """The demo is deterministic and the committed transcripts are what it produces."""
 
+import contextlib
+import io
 import json
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import demo
 
@@ -24,10 +27,24 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.problems, [])
 
     def test_invariant_check_can_fail(self):
-        """Negative control for the demo's own exit status."""
+        """A failed invariant reports the failure and preserves previous evidence."""
         leaked = json.loads(json.dumps(self.summary))
         leaked["malicious"]["outbox_files"] = 1
-        self.assertTrue(demo.check_invariants(leaked))
+        problems = demo.check_invariants(leaked)
+        self.assertEqual(problems, ["malicious send reached the outbox"])
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "transcripts"
+            out.mkdir()
+            previous = out / "01_correct_pause.md"
+            previous.write_bytes(b"previous transcript")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.object(demo, "check_invariants", return_value=problems):
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(demo.main(["--out", str(out)]), 1)
+            self.assertIn(f"FAILED: {problems[0]}", stderr.getvalue())
+            self.assertNotIn("Transcripts written", stdout.getvalue())
+            self.assertEqual(list(out.iterdir()), [previous])
+            self.assertEqual(previous.read_bytes(), b"previous transcript")
 
     def test_committed_transcripts_match_a_fresh_run(self):
         names = sorted(path.name for path in self.out.iterdir())

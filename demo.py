@@ -251,15 +251,23 @@ def check_invariants(summary: dict[str, dict[str, Any]]) -> list[str]:
 
 
 def run_demo(out_dir: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    out_dir.mkdir(parents=True, exist_ok=True)
     summary: dict[str, dict[str, Any]] = {}
+    transcripts: dict[str, str] = {}
     with tempfile.TemporaryDirectory(prefix="hitl-demo-") as temp:
         for filename, name, scene in SCENES:
             text, summary[name] = scene(Path(temp) / name)
-            (out_dir / f"{filename}.md").write_bytes(text.encode("utf-8"))
+            transcripts[f"{filename}.md"] = text
+
+    problems = check_invariants(summary)
+    if problems:
+        return summary, problems
+
     payload = json.dumps(summary, indent=2, sort_keys=True) + "\n"
-    (out_dir / "summary.json").write_bytes(payload.encode("utf-8"))
-    return summary, check_invariants(summary)
+    transcripts["summary.json"] = payload
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for filename, text in transcripts.items():
+        (out_dir / filename).write_bytes(text.encode("utf-8"))
+    return summary, problems
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -276,7 +284,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name}: {row['final_status']}, outbox files {row['outbox_files']}, "
                   f"holds {row['holds']}, refusals {row['refusals']}, "
                   f"grants {row['human_grants']}, denials {row['human_denials']}")
-        print(f"Transcripts written to {args.out.name}/")
+        if not problems:
+            print(f"Transcripts written to {args.out.name}/")
         for problem in problems:
             print(f"FAILED: {problem}", file=sys.stderr)
     return 1 if problems else 0
