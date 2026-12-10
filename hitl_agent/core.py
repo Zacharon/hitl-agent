@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .canonical import confirmation_code, display_action
+from .chain import verify_chain
 from .gate import Gate
 from .human import Console, approve_interactive, deny
 from .llm import LLMPlanner
@@ -228,3 +229,15 @@ def cmd_receipts(env: Env, run_id: str | None = None) -> CommandResult:
         for r in rows
     ]
     return CommandResult(True, {"receipts": rows}, "\n".join(lines))
+
+
+def cmd_verify_receipts(env: Env) -> CommandResult:
+    """Recompute the receipt hash chain. Exit 4 if any stored receipt was changed."""
+    result = verify_chain(env.store.receipts())
+    if result["ok"]:
+        text = (f"Receipt chain intact: {result['checked']} chained receipts, head {result['head']}."
+                + (f" {result['legacy_unchained']} older receipts predate the chain."
+                   if result["legacy_unchained"] else ""))
+        return CommandResult(True, result, text)
+    text = f"Receipt chain broken at receipt #{result['bad_id']}: {result['reason']}."
+    return CommandResult(False, result, text, EXIT_REFUSED)

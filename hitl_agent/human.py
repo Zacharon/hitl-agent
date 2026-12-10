@@ -55,7 +55,8 @@ class Decision:
 
 
 def _refusal_receipt(
-    store: Store, now: int, row: Approval | None, approval_id: str, outcome: str, detail: str
+    store: Store, now: int, row: Approval | None, approval_id: str, outcome: str, detail: str,
+    prompt: str | None = None,
 ) -> None:
     store.insert_receipt(
         now,
@@ -67,6 +68,7 @@ def _refusal_receipt(
         approval_id,
         outcome,
         detail,
+        prompt,
     )
 
 
@@ -100,24 +102,31 @@ def approve_interactive(
         return refuse("approve_refused_hash_mismatch", "stored action does not match its hash")
 
     code = confirmation_code(row.action_hash)
-    console.write(
+    # The receipt keeps this exact text, so the record shows what the person saw.
+    prompt = (
         f"{approval_provenance(store, row)}\n"
         f"Approval {row.id} (run {row.run_id}) asks to perform exactly this action:\n"
         f"{display_action(row.tool, row.args)}\n"
         f"action hash: {row.action_hash}\n"
         f"Type {code} to approve this action once. Anything else cancels: "
     )
+    console.write(prompt)
     answer = console.readline()
     console.write("\n")
     if answer.strip() != code:
-        return refuse("approve_refused_bad_confirmation", "confirmation did not match; nothing changed")
+        with store.tx():
+            _refusal_receipt(store, clock(), row, approval_id, "approve_refused_bad_confirmation",
+                             "confirmation did not match; nothing changed", prompt)
+        return Decision(False, approval_id, row.run_id, row.status,
+                        "confirmation did not match; nothing changed")
 
     now = clock()
     if now >= row.expires_at:
         # The person may have left the prompt open past the request's expiry.
         with store.tx():
             store.transition(row.id, ("pending",), "expired")
-            _refusal_receipt(store, now, row, approval_id, "approval_expired", "request expired at the prompt")
+            _refusal_receipt(store, now, row, approval_id, "approval_expired",
+                             "request expired at the prompt", prompt)
         return Decision(False, approval_id, row.run_id, "expired", "this request expired while waiting")
     with store.tx():
         granted = store.human_grant(
@@ -125,11 +134,11 @@ def approve_interactive(
         )
         if not granted:
             _refusal_receipt(store, now, row, approval_id, "approve_refused_not_pending",
-                             "approval changed while waiting for confirmation")
+                             "approval changed while waiting for confirmation", prompt)
             return Decision(False, approval_id, row.run_id, "unknown", "approval changed")
         store.insert_receipt(
             now, row.run_id, GRANTED_BY, row.tool, summarize_args(row.args), row.action_hash,
-            row.id, "approval_granted",
+            row.id, "approval_granted", prompt=prompt,
         )
         store.add_observation(row.run_id, "decision", _decision_body(row, "approved"), now)
     return Decision(True, approval_id, row.run_id, "approved")
