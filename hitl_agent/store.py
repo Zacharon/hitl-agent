@@ -280,10 +280,10 @@ class Store:
         """Compare-and-set on status. Cannot produce the 'approved' state."""
         if to_status == "approved":
             raise ValueError("only human_grant can approve")
-        marks = ",".join("?" for _ in from_statuses)
         cursor = self.conn.execute(
-            f"UPDATE approvals SET status = ? WHERE id = ? AND status IN ({marks})",
-            (to_status, approval_id, *from_statuses),
+            "UPDATE approvals SET status = ? WHERE id = ?"
+            " AND status IN (SELECT value FROM json_each(?))",
+            (to_status, approval_id, json.dumps(from_statuses)),
         )
         return cursor.rowcount == 1
 
@@ -358,13 +358,21 @@ class Store:
                  detail, prompt, prev, entry_hash(prev, record)),
             )
 
-    def receipts(self, run_id: str | None = None) -> list[dict[str, Any]]:
-        if run_id is None:
-            rows = self.conn.execute("SELECT * FROM receipts ORDER BY id").fetchall()
+    def receipts(self, run_id: str | None = None, *, include_prompt: bool = True) -> list[dict[str, Any]]:
+        # Internal chain verification needs the original prompt. Exports choose a narrow view.
+        if include_prompt:
+            query = (
+                "SELECT id, ts, run_id, actor, tool, args_summary, action_hash, approval_id,"
+                " outcome, detail, prev_hash, entry_hash, prompt FROM receipts"
+                " WHERE :run IS NULL OR run_id = :run ORDER BY id"
+            )
         else:
-            rows = self.conn.execute(
-                "SELECT * FROM receipts WHERE run_id = ? ORDER BY id", (run_id,)
-            ).fetchall()
+            query = (
+                "SELECT id, ts, run_id, actor, tool, args_summary, action_hash, approval_id,"
+                " outcome, detail, prev_hash, entry_hash FROM receipts"
+                " WHERE :run IS NULL OR run_id = :run ORDER BY id"
+            )
+        rows = self.conn.execute(query, {"run": run_id}).fetchall()
         return [dict(row) for row in rows]
 
 

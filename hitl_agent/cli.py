@@ -36,7 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     add("approve", "HUMAN ONLY: confirm one exact action at an interactive terminal"
         ).add_argument("approval_id")
     add("deny", "refuse a pending action").add_argument("approval_id")
-    add("receipts", "show the audit log").add_argument("--run", default=None)
+    receipts = add("receipts", "show the audit log")
+    receipts.add_argument("--run", default=None)
+    receipts.add_argument("--include-prompt", action="store_true",
+                          help="include full approval text in JSON, including arguments")
     add("verify-receipts", "recompute the receipt hash chain")
     return parser
 
@@ -49,8 +52,7 @@ def _dispatch(args: argparse.Namespace, env: core.Env) -> core.CommandResult:
         "snapshot": lambda: core.cmd_snapshot(env, args.approval_id),
         "approve": lambda: core.cmd_approve(env, args.approval_id, TTYConsole()),
         "deny": lambda: core.cmd_deny(env, args.approval_id),
-        "receipts": lambda: core.cmd_receipts(env, args.run),
-        "verify-receipts": lambda: core.cmd_verify_receipts(env),
+        "receipts": lambda: core.cmd_receipts(env, args.run, include_prompt=args.include_prompt),
     }
     return handlers[args.command]()
 
@@ -60,7 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     env = None
     try:
         home = args.home or core.default_home()
-        if args.command == "snapshot":
+        if args.command == "verify-receipts":
+            result = core.verify_read_only(home)
+        elif args.command == "snapshot":
             # Read-only command: it opens no writable environment at all.
             result = core.cmd_snapshot_read_only(home, args.approval_id)
         else:

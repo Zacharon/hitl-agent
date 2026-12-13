@@ -218,8 +218,8 @@ def cmd_deny(env: Env, approval_id: str) -> CommandResult:
     return _after_decision(env, decision.ok, decision.run_id, data, text)
 
 
-def cmd_receipts(env: Env, run_id: str | None = None) -> CommandResult:
-    rows = env.store.receipts(run_id)
+def cmd_receipts(env: Env, run_id: str | None = None, *, include_prompt: bool = False) -> CommandResult:
+    rows = env.store.receipts(run_id, include_prompt=include_prompt)
     if not rows:
         return CommandResult(True, {"receipts": []}, "No receipts.")
     lines = [
@@ -231,9 +231,30 @@ def cmd_receipts(env: Env, run_id: str | None = None) -> CommandResult:
     return CommandResult(True, {"receipts": rows}, "\n".join(lines))
 
 
+def verify_read_only(home: Path) -> CommandResult:
+    path = home / "agent.db"
+    if not path.is_file():
+        raise CommandError(f"Missing receipt database: {path}")
+    store = Store.read_only(path)
+    try:
+        try:
+            rows = store.receipts()
+        except sqlite3.OperationalError as exc:
+            raise CommandError(f"Cannot read receipt chain: {exc}") from exc
+        result = verify_chain(rows)
+        if result["ok"] and not result["checked"]:
+            raise CommandError("No chained receipts to verify.")
+        return _verification_result(result)
+    finally:
+        store.close()
+
+
 def cmd_verify_receipts(env: Env) -> CommandResult:
     """Recompute the receipt hash chain. Exit 4 if any stored receipt was changed."""
-    result = verify_chain(env.store.receipts())
+    return _verification_result(verify_chain(env.store.receipts()))
+
+
+def _verification_result(result: dict[str, Any]) -> CommandResult:
     if result["ok"]:
         text = (f"Receipt chain intact: {result['checked']} chained receipts, head {result['head']}."
                 + (f" {result['legacy_unchained']} older receipts predate the chain."

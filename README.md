@@ -2,6 +2,12 @@
 
 A local agent that asks for human approval before running tools that change state.
 
+`python -m hitl_agent verify-receipts --json` opens existing SQLite state read-only.
+Missing state, a pre-chain schema, an empty chain or a broken chain exits nonzero.
+Older unchained rows preceding a valid chain are counted separately.
+`receipts --json` exports summaries and hashes. Use `receipts --json --include-prompt`
+only when you need the full recorded approval text, including the original arguments.
+
 The agent has five tools and uses SQLite for memory. Read-only tools run
 without approval. The dispatcher requires a person to approve each exact
 action that has a side effect.
