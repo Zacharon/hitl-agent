@@ -7,6 +7,8 @@ Missing state, a pre-chain schema, an empty chain or a broken chain exits nonzer
 Older unchained rows preceding a valid chain are counted separately.
 `receipts --json` exports summaries and hashes. Use `receipts --json --include-prompt`
 only when you need the full recorded approval text, including the original arguments.
+After upgrading a database, use the [tested compatibility rollback](docs/receipt-rollback.md).
+An unmodified earlier client can export stored prompts and break the receipt chain.
 
 The agent has five tools and uses SQLite for memory. Read-only tools run
 without approval. The dispatcher requires a person to approve each exact
@@ -238,12 +240,13 @@ Sandbox files read during a run are sent to whatever endpoint you configure.
   authorize anything, but poisoned notes can still steer a later plan, up to the gate.
 - **Replay protection is per run.** A new run can ask for the same action again. That is a
   new request and needs a new decision, and can produce a second message if approved.
-- **Receipts are append-only by SQLite trigger.** That stops mistakes, not someone with
-  write access to the file. They are not signed or hash-chained.
+- **Receipts are append-only by SQLite trigger.** New receipts form an unsigned hash chain.
+  A writer with database access can rewrite it or truncate its tail. Keep the head and count
+  separately to check for those changes. Older rows before the first hash remain unverified.
 - **Source lines are a reading aid, not a record.** They are worked out again from the
   stored observations each time they are shown. That table has no append-only trigger,
-  and a receipt does not store what the prompt showed, so nothing proves afterwards
-  what the person saw. A crash after an action is held but before the hold is logged
+  but new interactive decision receipts retain the exact prompt that was shown.
+  A crash after an action is held but before the hold is logged
   leaves its snapshot `unavailable`. `snapshot` opens the database read-only and
   creates no state folder, but a database that another tool switched to SQLite's WAL
   journal still gets `-wal` and `-shm` side files when it is read.
@@ -296,7 +299,6 @@ CI is defined in `.github/workflows/ci.yml`. GitHub Actions first passed on 2026
 - Gate reads of files marked sensitive, which would close the first known limit.
 - Move approval to a separate process with its own credentials, so that the boundary no
   longer depends on the same OS user.
-- Hash-chain the receipts.
 - Evaluate stronger local models that can follow the action format and actually
   reach the injected material. Dispatch behavior and model behavior are separate checks.
 

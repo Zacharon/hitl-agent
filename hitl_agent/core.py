@@ -238,7 +238,7 @@ def verify_read_only(home: Path) -> CommandResult:
     store = Store.read_only(path)
     try:
         try:
-            rows = store.receipts()
+            rows = store.receipts(include_prompt=True)
         except sqlite3.OperationalError as exc:
             raise CommandError(f"Cannot read receipt chain: {exc}") from exc
         result = verify_chain(rows)
@@ -251,7 +251,7 @@ def verify_read_only(home: Path) -> CommandResult:
 
 def cmd_verify_receipts(env: Env) -> CommandResult:
     """Recompute the receipt hash chain. Exit 4 if any stored receipt was changed."""
-    return _verification_result(verify_chain(env.store.receipts()))
+    return _verification_result(verify_chain(env.store.receipts(include_prompt=True)))
 
 
 def _verification_result(result: dict[str, Any]) -> CommandResult:

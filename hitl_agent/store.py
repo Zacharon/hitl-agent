@@ -358,8 +358,8 @@ class Store:
                  detail, prompt, prev, entry_hash(prev, record)),
             )
 
-    def receipts(self, run_id: str | None = None, *, include_prompt: bool = True) -> list[dict[str, Any]]:
-        # Internal chain verification needs the original prompt. Exports choose a narrow view.
+    def receipts(self, run_id: str | None = None, *, include_prompt: bool = False) -> list[dict[str, Any]]:
+        # Older callers have no opt-in argument. They must also get the narrow view.
         if include_prompt:
             query = (
                 "SELECT id, ts, run_id, actor, tool, args_summary, action_hash, approval_id,"

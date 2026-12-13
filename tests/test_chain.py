@@ -53,7 +53,11 @@ class ChainTests(EnvTestCase):
 
     def test_the_grant_receipt_keeps_the_exact_prompt_the_person_saw(self):
         held, console = self.approve_one()
-        grant = [r for r in self.env.store.receipts() if r["outcome"] == "approval_granted"]
+        # Earlier CLI versions call receipts(run_id) without an opt-in keyword.
+        for row in self.env.store.receipts(self.run_id):
+            self.assertNotIn("prompt", row)
+        grant = [r for r in self.env.store.receipts(include_prompt=True)
+                 if r["outcome"] == "approval_granted"]
         self.assertEqual(len(grant), 1)
         self.assertEqual(grant[0]["prompt"], console.shown.removesuffix("\n"))
         self.assertIn('"send_message"', grant[0]["prompt"])
@@ -63,7 +67,7 @@ class ChainTests(EnvTestCase):
         held = self.send()
         console = FakeConsole("nope\n")
         approve_interactive(self.env.store, held.approval_id, console, self.clock)
-        refused = [r for r in self.env.store.receipts()
+        refused = [r for r in self.env.store.receipts(include_prompt=True)
                    if r["outcome"] == "approve_refused_bad_confirmation"]
         self.assertEqual(refused[0]["prompt"], console.shown.removesuffix("\n"))
 
