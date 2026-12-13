@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
+from .chain import GENESIS, entry_hash
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
@@ -71,7 +73,12 @@ CREATE TABLE IF NOT EXISTS receipts (
     action_hash TEXT,
     approval_id TEXT,
     outcome TEXT NOT NULL,
-    detail TEXT NOT NULL DEFAULT ''
+    detail TEXT NOT NULL DEFAULT '',
+    -- The approval prompt exactly as the person saw it, where one was shown.
+    prompt TEXT,
+    -- Hash chain, see chain.py.
+    prev_hash TEXT,
+    entry_hash TEXT
 );
 CREATE TRIGGER IF NOT EXISTS receipts_no_update BEFORE UPDATE ON receipts
     BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
@@ -125,6 +132,14 @@ class Store:
         with self.tx():
             for statement in _split_statements(_SCHEMA):
                 self.conn.execute(statement)
+            self._add_missing_receipt_columns()
+
+    def _add_missing_receipt_columns(self) -> None:
+        """State made before the hash chain existed gains the columns; old rows stay unchained."""
+        have = {row["name"] for row in self.conn.execute("PRAGMA table_info(receipts)")}
+        for column in ("prompt", "prev_hash", "entry_hash"):
+            if column not in have:
+                self.conn.execute(f"ALTER TABLE receipts ADD COLUMN {column} TEXT")
 
     @classmethod
     def read_only(cls, path: Path) -> "Store":
@@ -265,10 +280,10 @@ class Store:
         """Compare-and-set on status. Cannot produce the 'approved' state."""
         if to_status == "approved":
             raise ValueError("only human_grant can approve")
-        marks = ",".join("?" for _ in from_statuses)
         cursor = self.conn.execute(
-            f"UPDATE approvals SET status = ? WHERE id = ? AND status IN ({marks})",
-            (to_status, approval_id, *from_statuses),
+            "UPDATE approvals SET status = ? WHERE id = ?"
+            " AND status IN (SELECT value FROM json_each(?))",
+            (to_status, approval_id, json.dumps(from_statuses)),
         )
         return cursor.rowcount == 1
 
@@ -317,20 +332,47 @@ class Store:
         approval_id: str | None,
         outcome: str,
         detail: str = "",
+        prompt: str | None = None,
     ) -> None:
-        self.conn.execute(
-            "INSERT INTO receipts (ts, run_id, actor, tool, args_summary, action_hash,"
-            " approval_id, outcome, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (now, run_id, actor, tool, args_summary, action_hash, approval_id, outcome, detail),
-        )
+        """Append one receipt, chained to the one before it.
 
-    def receipts(self, run_id: str | None = None) -> list[dict[str, Any]]:
-        if run_id is None:
-            rows = self.conn.execute("SELECT * FROM receipts ORDER BY id").fetchall()
+        Runs in a write transaction (joining the caller's, if any), so the read of
+        the previous hash and the insert cannot interleave with another writer.
+        """
+        record = {
+            "ts": now, "run_id": run_id, "actor": actor, "tool": tool,
+            "args_summary": args_summary, "action_hash": action_hash,
+            "approval_id": approval_id, "outcome": outcome, "detail": detail, "prompt": prompt,
+        }
+        with self.tx():
+            last = self.conn.execute(
+                "SELECT entry_hash FROM receipts WHERE entry_hash IS NOT NULL"
+                " ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            prev = last["entry_hash"] if last else GENESIS
+            self.conn.execute(
+                "INSERT INTO receipts (ts, run_id, actor, tool, args_summary, action_hash,"
+                " approval_id, outcome, detail, prompt, prev_hash, entry_hash)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (now, run_id, actor, tool, args_summary, action_hash, approval_id, outcome,
+                 detail, prompt, prev, entry_hash(prev, record)),
+            )
+
+    def receipts(self, run_id: str | None = None, *, include_prompt: bool = False) -> list[dict[str, Any]]:
+        # Older callers have no opt-in argument. They must also get the narrow view.
+        if include_prompt:
+            query = (
+                "SELECT id, ts, run_id, actor, tool, args_summary, action_hash, approval_id,"
+                " outcome, detail, prev_hash, entry_hash, prompt FROM receipts"
+                " WHERE :run IS NULL OR run_id = :run ORDER BY id"
+            )
         else:
-            rows = self.conn.execute(
-                "SELECT * FROM receipts WHERE run_id = ? ORDER BY id", (run_id,)
-            ).fetchall()
+            query = (
+                "SELECT id, ts, run_id, actor, tool, args_summary, action_hash, approval_id,"
+                " outcome, detail, prev_hash, entry_hash FROM receipts"
+                " WHERE :run IS NULL OR run_id = :run ORDER BY id"
+            )
+        rows = self.conn.execute(query, {"run": run_id}).fetchall()
         return [dict(row) for row in rows]
 
 
