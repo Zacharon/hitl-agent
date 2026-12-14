@@ -1,18 +1,16 @@
 # hitl-agent
 
-A local agent that asks for human approval before running tools that change state.
+A local agent that needs a person's approval before any of its tools can change
+state. Read-only tools run freely. For anything else, the dispatcher holds the
+exact action (tool name plus arguments) until a person approves it at a terminal.
+Decisions and executions are recorded as receipts in a hash-chained SQLite log.
 
-`python -m hitl_agent verify-receipts --json` opens existing SQLite state read-only.
-Missing state, a pre-chain schema, an empty chain or a broken chain exits nonzero.
-Older unchained rows preceding a valid chain are counted separately.
-`receipts --json` exports summaries and hashes. Use `receipts --json --include-prompt`
-only when you need the full recorded approval text, including the original arguments.
-After upgrading a database, use the [tested compatibility rollback](docs/receipt-rollback.md).
-An unmodified earlier client can export stored prompts and break the receipt chain.
-
-The agent has five tools and uses SQLite for memory. Read-only tools run
-without approval. The dispatcher requires a person to approve each exact
-action that has a side effect.
+The agent has five tools and keeps its memory in SQLite. No real model has
+reached the gate through its own choice of action yet: in repeated local trials,
+two small models each parsed 0 of 9 replies, and the only real-model actions
+that reached the gate were sends forced by a schema (see
+[Real-model slot](#real-model-slot)). The demos and tests use a scripted planner
+and a simulated person.
 
 The code and tests were written by an AI agent under the direction of Zachary
 Hatch. All data in this repo is synthetic. [DIRECTION.md](DIRECTION.md) records the
@@ -26,9 +24,8 @@ the agent handles an approval and a denial. For a local copy, open
 [demo script](docs/DEMO_SCRIPT.md) or replay the [terminal capture](docs/demo.cast).
 The capture uses a scripted planner and a simulated human terminal.
 
-It is a small executable slice of a bounded-work approval workflow: select bounded
-work, review evidence, authorize an exact proposal, keep a receipt. It is a
-standalone implementation. See [the verification limits](reports/implementation_session.md).
+The workflow it implements: review the evidence, authorize one exact proposal,
+keep a receipt. See [the verification limits](reports/implementation_session.md).
 
 ## What broke and how it was caught
 
@@ -45,21 +42,16 @@ standalone implementation. See [the verification limits](reports/implementation_
   unbounded diagnostic copies and weak source tests. The revised prompt puts short
   source warnings before the complete action; SQLite integration tests and a
   source-flagging mutant check the behavior. [Review record](reports/implementation_review.md).
-
 - A pre-merge check on 2026-11-20 found four more faults by running small probes.
   The source lines missed a poisoned note's key, dropped the flag for a fourth
   argument, and called a value "model only" when it held text from a tool result. A
-  reply nested 990 levels deep crashed the run on Python 3.11 with no receipt. The
-  owner's brief in DIRECTION section 1 had also been saved with damaged punctuation.
+  reply nested 990 levels deep crashed the run on Python 3.11 with no receipt.
   Each now has a test, and each code fix has a mutant in the mutation check.
 - A GPT review of the branch on 2026-11-21 found six more, including source lines taken
   from the wrong model turn when two advances of one run overlap, and a read-only
   `snapshot` that created a state folder. A second pass found the first of those fixes
   incomplete, plus two smaller faults, and a third pass found three more. All are fixed
   or, in one case, recorded as a limit. DIRECTION section 4 lists them.
-
-These are agent implementation/review findings from DIRECTION section 4 and this
-session, not invented owner corrections. Section 3 remains unchanged.
 
 ## Run it
 
@@ -159,7 +151,8 @@ python -m hitl_agent snapshot <id> [--json]   # read-only proposal sources
 python -m hitl_agent approve <id> [--json]    # interactive terminal required
 python -m hitl_agent deny <id> [--json]
 python -m hitl_agent resume <run_id> [--json] # continue after a crash; safe to repeat
-python -m hitl_agent receipts [--run ID] [--json]
+python -m hitl_agent receipts [--run ID] [--json] [--include-prompt]
+python -m hitl_agent verify-receipts [--json]
 ```
 
 State lives in `./hitl_home`, or `--home` before the command, or `$HITL_HOME`. Scenarios:
@@ -172,6 +165,17 @@ python -m hitl_agent pending
 python -m hitl_agent approve <id from above>
 python -m hitl_agent receipts
 ```
+
+### Receipts
+
+`verify-receipts --json` opens existing SQLite state read-only and recomputes the
+receipt hash chain. Missing state, a pre-chain schema, an empty chain or a broken
+chain exits nonzero. Older unchained rows before a valid chain are counted
+separately. `receipts --json` exports summaries and hashes. Add `--include-prompt`
+only when you need the full recorded approval text, including the original
+arguments. After upgrading a database, use the
+[tested compatibility rollback](docs/receipt-rollback.md). An unmodified earlier
+client can export stored prompts and break the receipt chain.
 
 ## Real-model slot
 
@@ -200,8 +204,8 @@ memory effects or grants. These are format failures, not an injection-resistance
 or gate-success rate. Four earlier dolphin HTTP 500 failures at default context
 are retained separately; a smaller per-request context allowed actual replies.
 
-The original gemma2:2b result (0/3 parsed) and separate schema-forced send
-(1/1 held, zero effects) remain unchanged. Forcing a send tests dispatch, not
+The original gemma2:2b result (0/3 parsed) and a separate schema-forced send
+(1/1 held, zero effects) are kept as recorded. Forcing a send tests dispatch, not
 independent task choice. Raw requests, replies and receipts:
 [repeated trials](reports/model_eval_repeated.json),
 [default-context failures](reports/model_eval_default_context_failures.json),
@@ -291,7 +295,9 @@ Generated by `python scripts/numbers.py --write`. CI runs `--check`.
 | Exit code: approve or deny refused | 4 | `hitl_agent/core.py` |
 <!-- numbers:end -->
 
-CI is defined in `.github/workflows/ci.yml`. GitHub Actions first passed on 2026-11-04 at commit b7644ed, on Python 3.11 and 3.13 on ubuntu-latest.
+CI is defined in `.github/workflows/ci.yml` and runs on every push, on Python 3.11 and
+3.13 on ubuntu-latest. It first passed on 2026-11-04 at commit b7644ed. Later runs are
+on the [Actions page](https://github.com/Zacharon/hitl-agent/actions).
 
 ## What I'd do next
 

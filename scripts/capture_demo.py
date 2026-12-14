@@ -157,13 +157,13 @@ copied an instruction into the message body. Dispatch does not judge content.</p
 <a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_eval_default_context_failures.json">Earlier endpoint failures</a></p></section>
 <section><h2>Where this boundary ends</h2>
 <p>The gate cannot judge message quality or detect injection. A person can approve
-a bad action. Reads and memory writes remain ungated; the latter is an open owner
-decision. Same-process hostile code and same-user database access are outside the
+a bad action. Reads and memory writes remain ungated.
+Same-process hostile code and same-user database access are outside the
 threat model. No messages leave this demo's local outbox.</p>
 <p><a href="https://github.com/Zacharon/hitl-agent/blob/main/README.md">Code, commands and limits</a> ·
 <a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/implementation_review.md">Review fixes and verification</a></p></section>
 <footer><p>Offline HTML. No remote scripts, fonts, analytics or network required.
-No owner acceptance, hosted deployment or independent security certification is claimed.</p></footer>
+No hosted deployment of the agent or independent security certification is claimed.</p></footer>
 </main></body></html>
 """
 
