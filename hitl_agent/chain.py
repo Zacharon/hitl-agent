@@ -18,6 +18,10 @@ Limits, stated plainly: a chain shows that stored rows were not changed after
 the fact. It does not stop someone with write access from rewriting the whole
 chain, or from cutting receipts off the end. Anchor the head hash somewhere the
 agent cannot write (a commit, a ticket, an email) to detect that.
+
+Receipts written before the chain existed have no hashes, so nothing here can
+vouch for them, and a forged receipt put in front of the chain looks the same.
+`verify_chain` therefore refuses them unless the caller says how many to expect.
 """
 
 from __future__ import annotations
@@ -45,14 +49,20 @@ def entry_hash(prev_hash: str, receipt: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload.encode("ascii")).hexdigest()
 
 
-def verify_chain(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """Check receipts in id order. Rows written before the chain existed are counted."""
+def verify_chain(rows: Iterable[Mapping[str, Any]], expected_legacy: int = 0) -> dict[str, Any]:
+    """Check receipts in id order.
+
+    `expected_legacy` is how many receipts were written before the chain existed.
+    Any other number of unhashed receipts in front of the chain is a failure.
+    """
     prev = GENESIS
     count = legacy = 0
+    last_legacy = None
     started = False
     for row in rows:
         if row.get("entry_hash") is None and not started:
             legacy += 1
+            last_legacy = row.get("id")
             continue
         started = True
         count += 1
@@ -65,5 +75,10 @@ def verify_chain(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                     "bad_id": row.get("id"), "reason": "entry_hash does not match the stored fields",
                     "head": prev}
         prev = row["entry_hash"]
+    if legacy != expected_legacy:
+        return {"ok": False, "checked": count, "legacy_unchained": legacy, "bad_id": last_legacy,
+                "reason": f"{legacy} receipts without a hash come before the chain, "
+                          f"expected {expected_legacy}",
+                "head": prev}
     return {"ok": True, "checked": count, "legacy_unchained": legacy, "bad_id": None,
             "reason": "", "head": prev}

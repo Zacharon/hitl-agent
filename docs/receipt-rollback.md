@@ -28,7 +28,10 @@ fails, stay on the current version. No database downgrade is supported.
    backup of the **entire** quiescent home including any SQLite side files,
    pending state and outbox. Retain the current release checkout for verification.
 2. From that checkout, run `python -m hitl_agent --home HOME verify-receipts --json`,
-   replacing HOME everywhere with the same absolute home directory. Record
+   replacing HOME everywhere with the same absolute home directory. If the
+   database has receipts from before the chain, add `--legacy N` with the number
+   in your earlier records, and set `HITL_LEGACY_RECEIPTS=N` for the launcher
+   below. Never copy N from a failed check. Record
    `head`, `checked` and `legacy_unchained` separately. Stop on any error or
    discrepancy with earlier records. Never discard or rehash a broken tail.
 3. Confirm the launcher's SHA-256 against the recorded value. Use

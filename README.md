@@ -152,7 +152,7 @@ python -m hitl_agent approve <id> [--json]    # interactive terminal required
 python -m hitl_agent deny <id> [--json]
 python -m hitl_agent resume <run_id> [--json] # continue after a crash; safe to repeat
 python -m hitl_agent receipts [--run ID] [--json] [--include-prompt]
-python -m hitl_agent verify-receipts [--json]
+python -m hitl_agent verify-receipts [--legacy N] [--json]
 ```
 
 State lives in `./hitl_home`, or `--home` before the command, or `$HITL_HOME`. Scenarios:
@@ -170,8 +170,10 @@ python -m hitl_agent receipts
 
 `verify-receipts --json` opens existing SQLite state read-only and recomputes the
 receipt hash chain. Missing state, a pre-chain schema, an empty chain or a broken
-chain exits nonzero. Older unchained rows before a valid chain are counted
-separately. `receipts --json` exports summaries and hashes. Add `--include-prompt`
+chain exits nonzero. So does any receipt without a hash in front of the chain, since
+a forged one looks the same as one recorded before the chain existed. If a database
+really has such older receipts, pass their number with `--legacy N`. They are counted,
+not checked. `receipts --json` exports summaries and hashes. Add `--include-prompt`
 only when you need the full recorded approval text, including the original
 arguments. After upgrading a database, use the
 [tested compatibility rollback](docs/receipt-rollback.md). An unmodified earlier
