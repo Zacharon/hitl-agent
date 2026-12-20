@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +17,8 @@ MARKER = "synthetic approval text for rollback"
 BOOT = """from hitl_agent.cli import main
 raise SystemExit(main())
 """
-PREFLIGHT = """from hitl_agent.cli import build_parser
+PREFLIGHT = """import os
+from hitl_agent.cli import build_parser
 from hitl_agent.chain import verify_chain
 from hitl_agent.store import Store
 
@@ -26,9 +28,12 @@ if home is None:
 db = home / "agent.db"
 if not db.is_file():
     raise SystemExit("Missing upgraded database.")
+legacy = os.environ.get("HITL_LEGACY_RECEIPTS", "0")
+if not legacy.isdecimal():
+    raise SystemExit("HITL_LEGACY_RECEIPTS must be a whole number.")
 store = Store.read_only(db)
 try:
-    result = verify_chain(store.receipts(include_prompt=True))
+    result = verify_chain(store.receipts(include_prompt=True), int(legacy))
 finally:
     store.close()
 if not result["ok"] or not result["checked"]:
@@ -51,9 +56,10 @@ def launcher(files, boot):
 
 
 def cli(app, home, *args, expected=0):
+    env = {k: v for k, v in os.environ.items() if k != "HITL_LEGACY_RECEIPTS"}
     proc = subprocess.run(
         [sys.executable, "-I", "-B", str(app), "--home", str(home), *args, "--json"],
-        capture_output=True, text=True, timeout=30, cwd=home.parent,
+        capture_output=True, text=True, timeout=30, cwd=home.parent, env=env,
     )
     require(proc.returncode == expected, f"{args[0]} returned {proc.returncode}, expected {expected}")
     return json.loads(proc.stdout) if proc.stdout else None

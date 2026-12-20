@@ -115,6 +115,33 @@ class ChainTests(EnvTestCase):
         self.assertTrue(result.ok)  # the documented limit
         self.assertNotEqual(result.data["head"], head)  # an external anchor shows it
 
+    def test_a_forged_receipt_in_front_of_the_chain_is_detected(self):
+        self.approve_one()
+        self.tamper("INSERT INTO receipts (id, ts, actor, tool, args_summary, outcome)"
+                    " VALUES (0, 1, 'human', 'send_message', '-', 'approval_granted')")
+        result = core.cmd_verify_receipts(self.env)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.data["bad_id"], 0)
+        self.assertEqual(result.exit_code, core.EXIT_REFUSED)
+
+    def test_blanking_every_hash_is_detected(self):
+        self.approve_one()
+        self.tamper("UPDATE receipts SET prev_hash = NULL, entry_hash = NULL,"
+                    " outcome = 'approval_denied'")
+        result = core.cmd_verify_receipts(self.env)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.data["checked"], 0)
+
+    def test_a_wrong_legacy_count_fails_in_both_directions(self):
+        self.approve_one()
+        rows = self.env.store.receipts(include_prompt=True)
+        old = [{"id": -1, "outcome": "old"}, {"id": 0, "outcome": "old"}]
+        self.assertTrue(verify_chain(old + rows, expected_legacy=2)["ok"])
+        for given, expected in ((old, 0), (old, 1), (old, 3), ([], 1)):
+            self.assertFalse(verify_chain(given + rows, expected_legacy=expected)["ok"])
+        missing = core.cmd_verify_receipts(self.env, 1)
+        self.assertNotIn("#None", missing.text)
+
     def test_state_from_before_the_chain_gains_columns_and_keeps_old_rows(self):
         path = self.home / "old.db"
         conn = sqlite3.connect(str(path))
@@ -131,6 +158,7 @@ class ChainTests(EnvTestCase):
         store = Store(path)
         self.addCleanup(store.close)
         store.insert_receipt(2, None, "model", "-", "-", None, None, "new")
-        result = verify_chain(store.receipts())
+        self.assertFalse(verify_chain(store.receipts())["ok"])  # not accepted unless declared
+        result = verify_chain(store.receipts(), expected_legacy=1)
         self.assertTrue(result["ok"])
         self.assertEqual((result["checked"], result["legacy_unchained"]), (1, 1))

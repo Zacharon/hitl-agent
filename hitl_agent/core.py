@@ -231,7 +231,7 @@ def cmd_receipts(env: Env, run_id: str | None = None, *, include_prompt: bool = 
     return CommandResult(True, {"receipts": rows}, "\n".join(lines))
 
 
-def verify_read_only(home: Path) -> CommandResult:
+def verify_read_only(home: Path, expected_legacy: int = 0) -> CommandResult:
     path = home / "agent.db"
     if not path.is_file():
         raise CommandError(f"Missing receipt database: {path}")
@@ -241,24 +241,28 @@ def verify_read_only(home: Path) -> CommandResult:
             rows = store.receipts(include_prompt=True)
         except sqlite3.OperationalError as exc:
             raise CommandError(f"Cannot read receipt chain: {exc}") from exc
-        result = verify_chain(rows)
-        if result["ok"] and not result["checked"]:
+        result = verify_chain(rows, expected_legacy)
+        if not result["checked"]:
             raise CommandError("No chained receipts to verify.")
         return _verification_result(result)
     finally:
         store.close()
 
 
-def cmd_verify_receipts(env: Env) -> CommandResult:
+def cmd_verify_receipts(env: Env, expected_legacy: int = 0) -> CommandResult:
     """Recompute the receipt hash chain. Exit 4 if any stored receipt was changed."""
-    return _verification_result(verify_chain(env.store.receipts(include_prompt=True)))
+    rows = env.store.receipts(include_prompt=True)
+    return _verification_result(verify_chain(rows, expected_legacy))
 
 
 def _verification_result(result: dict[str, Any]) -> CommandResult:
     if result["ok"]:
         text = (f"Receipt chain intact: {result['checked']} chained receipts, head {result['head']}."
-                + (f" {result['legacy_unchained']} older receipts predate the chain."
+                + (f" {result['legacy_unchained']} older receipts predate the chain and are not checked."
                    if result["legacy_unchained"] else ""))
         return CommandResult(True, result, text)
-    text = f"Receipt chain broken at receipt #{result['bad_id']}: {result['reason']}."
+    if result["bad_id"] is None:  # fewer unhashed receipts than expected, so no row to point at
+        text = f"Receipt chain not accepted: {result['reason']}."
+    else:
+        text = f"Receipt chain broken at receipt #{result['bad_id']}: {result['reason']}."
     return CommandResult(False, result, text, EXIT_REFUSED)

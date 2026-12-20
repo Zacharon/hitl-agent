@@ -40,7 +40,9 @@ def build_parser() -> argparse.ArgumentParser:
     receipts.add_argument("--run", default=None)
     receipts.add_argument("--include-prompt", action="store_true",
                           help="include full approval text in JSON, including arguments")
-    add("verify-receipts", "recompute the receipt hash chain")
+    add("verify-receipts", "recompute the receipt hash chain").add_argument(
+        "--legacy", type=int, default=0, metavar="N",
+        help="receipts recorded before the chain existed (default: 0; any other count fails)")
     return parser
 
 
@@ -63,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         home = args.home or core.default_home()
         if args.command == "verify-receipts":
-            result = core.verify_read_only(home)
+            result = core.verify_read_only(home, args.legacy)
         elif args.command == "snapshot":
             # Read-only command: it opens no writable environment at all.
             result = core.cmd_snapshot_read_only(home, args.approval_id)
