@@ -272,7 +272,7 @@ class LLMPlannerTests(EnvTestCase):
         self.assertEqual(state["status"], "stopped")
 
     def test_unreachable_endpoint_stops(self):
-        planner = LLMPlanner("http://127.0.0.1:9/v1", "m")
+        planner = LLMPlanner("http://127.0.0.1:9/v1", "m", sleep=lambda seconds: None)
         orchestrator = Orchestrator(self.env.store, self.env.gate(), planner, self.clock, "t")
         self.assertEqual(orchestrator.advance(self.run_id)["status"], "stopped")
 
