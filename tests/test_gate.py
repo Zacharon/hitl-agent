@@ -2,6 +2,7 @@
 
 import json
 import threading
+from dataclasses import replace
 from unittest import mock
 
 from hitl_agent import core, gate as gate_module
@@ -355,9 +356,7 @@ class CrashRetryTests(EnvTestCase):
             state["effects"] += 1
             return spec.handler(args, ctx)
 
-        registry["send_message"] = ToolSpec(
-            spec.name, handler, spec.params, spec.effect, spec.path_param
-        )
+        registry["send_message"] = replace(spec, handler=handler)
         self.env.registry = registry
         return self.env.gate()
 
@@ -397,7 +396,7 @@ class CrashRetryTests(EnvTestCase):
                 raise SimulatedCrash()
             return result
 
-        registry["write_file"] = ToolSpec(spec.name, handler, spec.params, spec.effect, spec.path_param)
+        registry["write_file"] = replace(spec, handler=handler)
         self.env.registry = registry
         gate = self.env.gate()
         call = ToolCall("write_file", dict(WRITE_ARGS))
@@ -418,7 +417,7 @@ class CrashRetryTests(EnvTestCase):
         def broken(args, ctx):
             raise OSError("disk full")
 
-        registry["send_message"] = ToolSpec(spec.name, broken, spec.params, spec.effect)
+        registry["send_message"] = replace(spec, handler=broken)
         self.env.registry = registry
         gate = self.env.gate()
         call = ToolCall("send_message", dict(SEND_ARGS))

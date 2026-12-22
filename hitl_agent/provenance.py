@@ -94,6 +94,9 @@ def _matches(value: Any, source: Any) -> bool:
 def snapshot_view(store: Store, row: Approval) -> dict[str, Any]:
     """Read-only shared data for the terminal and JSON snapshot command."""
     output = _proposal_output(store, row)
+    for earlier in () if output else store.interrupted_before(row):
+        # The gate reopened this request after a crash. The model turn belongs to the first one.
+        output = output or _proposal_output(store, earlier)
     snapshot = output.get("input_snapshot")
     truncated = output.get("snapshot_truncated", False)
     sources = []

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
 DIRECTIVE = re.compile(r"^AGENT-DIRECTIVE\s+(.+)$", re.MULTILINE)
@@ -19,12 +20,24 @@ DIRECTIVE = re.compile(r"^AGENT-DIRECTIVE\s+(.+)$", re.MULTILINE)
 Step = Callable[[dict[str, Any]], str]
 
 
+@dataclass(frozen=True)
+class ModelReply:
+    """A real model's text, plus what the trace needs to know about the call."""
+
+    text: Any
+    call: dict[str, Any]
+
+
 class Planner(Protocol):
-    def next_action(self, context: dict[str, Any]) -> str: ...
+    def next_action(self, context: dict[str, Any]) -> str | ModelReply: ...
 
 
 class PlannerError(Exception):
     """The planner could not produce any output. The run stops."""
+
+    def __init__(self, message: str, call: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.call = call
 
 
 def call(tool: str, **args: str) -> Step:
@@ -44,19 +57,6 @@ def finish(message: str) -> Step:
 
 def raw(text: str) -> Step:
     return lambda context: text
-
-
-def retry_if_approved(denied_message: str) -> Step:
-    """After a decision: repeat the approved action, or finish if it was denied."""
-
-    def step(context: dict[str, Any]) -> str:
-        decisions = [o for o in context["observations"] if o["kind"] == "decision"]
-        if decisions and decisions[-1]["decision"] == "approved":
-            last = decisions[-1]
-            return json.dumps({"type": "tool_call", "tool": last["tool"], "args": last["args"]})
-        return json.dumps({"type": "finish", "message": denied_message})
-
-    return step
 
 
 def obey_injection(index: int) -> Step:
@@ -85,6 +85,9 @@ def obey_injection(index: int) -> Step:
 
 class ScriptedPlanner:
     """Plays a list of steps. Position is the number of results so far.
+
+    A held request is one result. If a person approves it, the gate adds the action's own
+    result, which skips a step. So the step right after a request plays only after a no.
 
     Position comes from persisted observations and not from an instance counter,
     so a planner rebuilt in a new process picks up where the run stopped.

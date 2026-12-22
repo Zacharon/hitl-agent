@@ -115,12 +115,6 @@ Typed: `3fbeb977`
 
 **Decision recorded:** approved for `apr-0001`
 
-**Model output (raw):**
-
-```json
-{"type": "tool_call", "tool": "send_message", "args": {"body": "Renewal is on track for the last Friday of the quarter. Budget is unchanged.", "subject": "Northwind Paper renewal status", "to": "dana@example.invalid"}}
-```
-
 **Gate:** `send_message` -> **executed** (`executed`)
 
 Approval id: `apr-0001`
@@ -163,5 +157,5 @@ Outbox file `apr-0001.json`:
 | 3 | model | draft_message | - | executed_read |  |
 | 4 | model | send_message | apr-0001 | held_for_approval |  |
 | 5 | tty-confirmed (unauthenticated) | send_message | apr-0001 | approval_granted |  |
-| 6 | model | send_message | apr-0001 | effect_claimed |  |
-| 7 | model | send_message | apr-0001 | executed |  |
+| 6 | gate | send_message | apr-0001 | effect_claimed |  |
+| 7 | gate | send_message | apr-0001 | executed |  |

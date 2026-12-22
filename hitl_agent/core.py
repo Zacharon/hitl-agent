@@ -133,9 +133,11 @@ def cmd_resume(env: Env, run_id: str) -> CommandResult:
         raise CommandError(f"run {run_id} is {run['status']} and cannot be resumed")
     waiting = [a for a in env.store.list_approvals("pending") if a.run_id == run_id]
     if waiting:
+        reason = f"waiting for a human decision on {waiting[0].id}"
+        if run["reason"].startswith(reason):
+            reason = run["reason"]  # may add that an earlier attempt was interrupted
         state = {"run_id": run_id, "status": PAUSED, "approval_id": waiting[0].id,
-                 "reason": f"waiting for a human decision on {waiting[0].id}",
-                 "scenario": run["scenario"]}
+                 "reason": reason, "scenario": run["scenario"]}
         return _run_result(env, state)
     state = _orchestrator(env, run["scenario"], run["planner"]).advance(run_id)
     state["scenario"] = run["scenario"]

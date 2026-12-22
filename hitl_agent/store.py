@@ -19,6 +19,12 @@ from .chain import GENESIS, entry_hash
 # A run in one of these states has ended for good.
 FINISHED = ("completed", "stopped")
 
+ADDED_COLUMNS = {
+    "receipts": ("prompt TEXT", "prev_hash TEXT", "entry_hash TEXT"),
+    "observations": ("after_receipt INTEGER",),
+    "approvals": ("target_before TEXT",),
+}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
@@ -34,7 +40,9 @@ CREATE TABLE IF NOT EXISTS observations (
     run_id TEXT NOT NULL REFERENCES runs(id),
     kind TEXT NOT NULL,
     body TEXT NOT NULL,
-    ts INTEGER NOT NULL
+    ts INTEGER NOT NULL,
+    -- The newest receipt when this was written. Puts both tables in one order for the trace.
+    after_receipt INTEGER
 );
 CREATE TABLE IF NOT EXISTS facts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,7 +67,9 @@ CREATE TABLE IF NOT EXISTS approvals (
     decided_by TEXT,
     grant_expires_at INTEGER,
     claimed_at INTEGER,
-    result_json TEXT
+    result_json TEXT,
+    -- What the target looked like when the action was claimed. Used only after a crash.
+    target_before TEXT
 );
 -- At most one live or finished decision per action in a run. This is what makes
 -- an approval single use even if two processes race.
@@ -105,6 +115,7 @@ class Approval:
     grant_expires_at: int | None
     claimed_at: int | None
     result: dict[str, Any] | None
+    target_before: str | None = None
 
 
 def _to_approval(row: sqlite3.Row) -> Approval:
@@ -122,6 +133,7 @@ def _to_approval(row: sqlite3.Row) -> Approval:
         grant_expires_at=row["grant_expires_at"],
         claimed_at=row["claimed_at"],
         result=json.loads(row["result_json"]) if row["result_json"] else None,
+        target_before=row["target_before"] if "target_before" in row.keys() else None,
     )
 
 
@@ -135,14 +147,15 @@ class Store:
         with self.tx():
             for statement in _split_statements(_SCHEMA):
                 self.conn.execute(statement)
-            self._add_missing_receipt_columns()
+            self._add_missing_columns()
 
-    def _add_missing_receipt_columns(self) -> None:
-        """State made before the hash chain existed gains the columns; old rows stay unchained."""
-        have = {row["name"] for row in self.conn.execute("PRAGMA table_info(receipts)")}
-        for column in ("prompt", "prev_hash", "entry_hash"):
-            if column not in have:
-                self.conn.execute(f"ALTER TABLE receipts ADD COLUMN {column} TEXT")
+    def _add_missing_columns(self) -> None:
+        """State made by an earlier version gains the newer columns; old rows keep NULL there."""
+        for table, columns in ADDED_COLUMNS.items():
+            have = {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for column in columns:
+                if column.split()[0] not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
     @classmethod
     def read_only(cls, path: Path) -> "Store":
@@ -208,7 +221,8 @@ class Store:
     # observations ---------------------------------------------------------
     def add_observation(self, run_id: str, kind: str, body: dict[str, Any], now: int) -> int:
         cursor = self.conn.execute(
-            "INSERT INTO observations (run_id, kind, body, ts) VALUES (?, ?, ?, ?)",
+            "INSERT INTO observations (run_id, kind, body, ts, after_receipt)"
+            " VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM receipts))",
             (run_id, kind, json.dumps(body, sort_keys=True), now),
         )
         return int(cursor.lastrowid)
@@ -225,6 +239,13 @@ class Store:
             "SELECT kind, body FROM observations WHERE run_id = ? ORDER BY id", (run_id,)
         ).fetchall()
         return [{"kind": row["kind"], **json.loads(row["body"])} for row in rows]
+
+    def observation_rows(self, run_id: str) -> list[dict[str, Any]]:
+        """Observations with their ids, times and place among the receipts, for the trace."""
+        rows = self.conn.execute(
+            "SELECT * FROM observations WHERE run_id = ? ORDER BY id", (run_id,)).fetchall()
+        return [{"after_receipt": None, **dict(row), "body": json.loads(row["body"])}
+                for row in rows]
 
     # memory ---------------------------------------------------------------
     def add_fact(self, run_id: str | None, key: str, value: str, source: str, now: int) -> None:
@@ -303,12 +324,39 @@ class Store:
         )
         return cursor.rowcount == 1
 
-    def claim(self, approval_id: str, now: int) -> bool:
-        """Take the single-use grant, or take over a claim whose lease has lapsed."""
+    def next_to_carry_out(self, run_id: str) -> Approval | None:
+        """An action a person approved that is not on record as done, failed or retired."""
+        row = self.conn.execute(
+            "SELECT * FROM approvals WHERE run_id = ? AND status IN ('approved', 'executing')"
+            " ORDER BY requested_at, id LIMIT 1", (run_id,)
+        ).fetchone()
+        return _to_approval(row) if row else None
+
+    def person_approved(self, approval_id: str, action_hash: str) -> bool:
+        """The receipts say a person approved this id for exactly this action."""
+        return self._has_receipt(approval_id, action_hash, "approval_granted")
+
+    def interrupted_before(self, row: Approval) -> list[Approval]:
+        """Earlier approvals of the same action whose outcome is unknown."""
+        return [other for other in self.approvals_for_run(row.run_id)
+                if other.id != row.id and other.action_hash == row.action_hash
+                and self._has_receipt(other.id, row.action_hash, "outcome_unknown")]
+
+    def _has_receipt(self, approval_id: str, action_hash: str, outcome: str) -> bool:
+        return self.conn.execute(
+            "SELECT 1 FROM receipts WHERE approval_id = ? AND action_hash = ? AND outcome = ?",
+            (approval_id, action_hash, outcome)).fetchone() is not None
+
+    def claim(self, approval_id: str, now: int, target_before: str | None = None) -> bool:
+        """Take the single-use grant, or take over a claim whose lease has lapsed.
+
+        A takeover keeps the target state seen by the first claim.
+        """
         cursor = self.conn.execute(
-            "UPDATE approvals SET status = 'executing', claimed_at = ?"
+            "UPDATE approvals SET status = 'executing', claimed_at = ?,"
+            " target_before = COALESCE(target_before, ?)"
             " WHERE id = ? AND status IN ('approved', 'executing')",
-            (now, approval_id),
+            (now, target_before, approval_id),
         )
         return cursor.rowcount == 1
 

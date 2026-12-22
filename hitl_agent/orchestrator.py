@@ -1,4 +1,8 @@
-"""The agent loop. Its only route to a tool is Gate.dispatch."""
+"""The agent loop. It reaches tools only through the gate.
+
+Each turn first asks the gate to carry out anything a person has approved, then asks the
+model for its next action.
+"""
 
 from __future__ import annotations
 
@@ -7,15 +11,17 @@ from typing import Any, Callable
 
 from .actions import Finish, MalformedAction, Remember, ToolCall, parse_action
 from .canonical import summarize_args
-from .gate import HELD, IN_PROGRESS, Gate
-from .planner import Planner, PlannerError
+from .gate import HELD, IN_PROGRESS, DispatchResult, Gate
+from .planner import ModelReply, Planner, PlannerError
 from .provenance import model_observation
 from .store import Store
 
 MAX_STEPS_PER_ADVANCE = 16
 # Stored for the approval display only. Never sent to the planner, so they do not
 # change what it sees or the size of the context the snapshot cap measures.
-BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn")
+BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn", "duration_ms")
+# Kept for the trace and the approval display, not shown to the planner.
+RECORD_ONLY_KINDS = ("model_output", "model_error")
 
 COMPLETED = "completed"
 PAUSED = "paused"
@@ -37,15 +43,25 @@ class Orchestrator:
         for _ in range(MAX_STEPS_PER_ADVANCE):
             if self.store.run_is_over(run_id):  # another advance of this run ended it
                 return self._stored(run_id)
+            carried = self.gate.carry_out_approved(
+                run_id, lambda call, result: self._record(run_id, call, result))
+            if carried is not None:
+                if carried.status in (IN_PROGRESS, HELD):
+                    return self._pause(run_id, carried)
+                continue
+
             context = self._context(run_id)
             try:
-                raw = self.planner.next_action(context)
+                reply = self.planner.next_action(context)
             except PlannerError as exc:
+                self.store.add_observation(run_id, "model_error",
+                                           {"error": str(exc), "call": exc.call}, self.clock())
                 return self._stop(run_id, "stopped_planner_error", str(exc))
+            raw, made = (reply.text, reply.call) if isinstance(reply, ModelReply) else (reply, None)
 
             now = self.clock()
-            turn = self.store.add_observation(run_id, "model_output",
-                                              model_observation(raw, context), now)
+            turn = self.store.add_observation(
+                run_id, "model_output", {**model_observation(raw, context), "call": made}, now)
             try:
                 action = parse_action(raw)
             except MalformedAction as exc:
@@ -58,33 +74,44 @@ class Orchestrator:
                 continue
             assert isinstance(action, ToolCall)
             result = self.gate.dispatch(action, run_id)
-            if result.status == IN_PROGRESS:
-                # Not a result yet: the planner must get the same step on resume.
-                return self._set(run_id, PAUSED, result.detail, approval_id=None)
-            self.store.add_observation(
-                run_id,
-                "result",
-                {
-                    "tool": action.tool,
-                    "args": action.args,
-                    "status": result.status,
-                    "outcome": result.outcome,
-                    "detail": result.detail,
-                    "approval_id": result.approval_id,
-                    "output": result.output,
-                    "untrusted": True,
-                    # The model turn that opened this request, so its sources stay tied
-                    # to it even if another advance logged a turn or held it again since.
-                    "proposal_turn": turn if result.opened_request else None,
-                },
-                self.clock(),
-            )
-            if result.status == HELD:
-                return self._set(
-                    run_id, PAUSED, f"waiting for a human decision on {result.approval_id}",
-                    approval_id=result.approval_id,
-                )
+            if result.status != IN_PROGRESS:
+                # In progress is not a result yet: the planner must get the same step on resume.
+                self._record(run_id, action, result, turn)
+            if result.status in (IN_PROGRESS, HELD):
+                return self._pause(run_id, result)
         return self._stop(run_id, "stopped_step_limit", f"no finish in {MAX_STEPS_PER_ADVANCE} steps")
+
+    def _record(
+        self, run_id: str, call: ToolCall, result: DispatchResult, turn: int | None = None
+    ) -> None:
+        """Keep a result, for the model's next turn and for the trace."""
+        self.store.add_observation(
+            run_id,
+            "result",
+            {
+                "tool": call.tool,
+                "args": call.args,
+                "status": result.status,
+                "outcome": result.outcome,
+                "detail": result.detail,
+                "approval_id": result.approval_id,
+                "output": result.output,
+                "untrusted": True,
+                # The model turn that opened this request, so its sources stay tied
+                # to it even if another advance logged a turn or held it again since.
+                "proposal_turn": turn if result.opened_request else None,
+                "duration_ms": result.duration_ms,
+            },
+            self.clock(),
+        )
+
+    def _pause(self, run_id: str, result: DispatchResult) -> dict[str, Any]:
+        if result.status == IN_PROGRESS:
+            return self._set(run_id, PAUSED, result.detail)
+        why = f"waiting for a human decision on {result.approval_id}"
+        if result.outcome == "outcome_unknown":
+            why += ": the approved action was interrupted and may already have been done"
+        return self._set(run_id, PAUSED, why, approval_id=result.approval_id)
 
     def _context(self, run_id: str) -> dict[str, Any]:
         return {
@@ -92,7 +119,7 @@ class Orchestrator:
             "memory_untrusted": self.store.facts(),
             "observations": [
                 {key: value for key, value in o.items() if key not in BOOKKEEPING_FIELDS}
-                for o in self.store.observations(run_id) if o["kind"] != "model_output"
+                for o in self.store.observations(run_id) if o["kind"] not in RECORD_ONLY_KINDS
             ],
         }
 
