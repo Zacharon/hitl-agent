@@ -110,10 +110,11 @@ MUTANTS = [
     ("later_hold_replaces_sources", "hitl_agent/orchestrator.py",
      '"proposal_turn": turn if result.opened_request else None,', '"proposal_turn": turn,'),
     ("link_fields_sent_to_planner", "hitl_agent/orchestrator.py",
-     'BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn")', "BOOKKEEPING_FIELDS = ()"),
+     'BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn", "duration_ms")',
+     "BOOKKEEPING_FIELDS = ()"),
     ("interim_link_field_sent_to_planner", "hitl_agent/orchestrator.py",
-     'BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn")',
-     'BOOKKEEPING_FIELDS = ("proposal_turn",)'),
+     'BOOKKEEPING_FIELDS = ("proposal_turn", "model_turn", "duration_ms")',
+     'BOOKKEEPING_FIELDS = ("proposal_turn", "duration_ms")'),
     ("nested_types_conflated", "hitl_agent/provenance.py",
      "return canonical_json(value) == canonical_json(candidate)", "return value == candidate"),
     ("snapshot_creates_state", "hitl_agent/cli.py",
@@ -124,6 +125,33 @@ MUTANTS = [
     ("receipt_check_opens_state_for_writing", "hitl_agent/core.py",
      "store = Store.read_only(path)\n    try:\n        try:\n            rows = store.receipts(",
      "store = Store(path)\n    try:\n        try:\n            rows = store.receipts("),
+    ("approved_action_not_carried_out", "hitl_agent/gate.py",
+     "row = None if self.store.run_is_over(run_id) else self.store.next_to_carry_out(run_id)",
+     "row = None"),
+    ("lapsed_approval_carried_out", "hitl_agent/gate.py",
+     'if self._has_lapsed(row, now):\n                self.store.transition(row.id, ("approved",)',
+     'if False:\n                self.store.transition(row.id, ("approved",)'),
+    ("another_runs_approval_carried_out", "hitl_agent/store.py",
+     "WHERE run_id = ? AND status IN ('approved', 'executing')",
+     "WHERE ? <> '' AND status IN ('approved', 'executing')"),
+    ("person_receipt_not_required", "hitl_agent/gate.py",
+     "and self.store.person_approved(approval_id, digest)", "and True"),
+    ("changed_file_overwritten_after_crash", "hitl_agent/gate.py",
+     "return now in (before, spec.state_after(call.args))", "return True"),
+    ("unknown_outcome_repeated_after_crash", "hitl_agent/gate.py",
+     "if now is None or spec.state_after is None:\n            return False",
+     "if now is None or spec.state_after is None:\n            return True"),
+    ("permanent_model_error_retried", "hitl_agent/llm.py",
+     'HTTP {exc.code}", exc.code >= 500', 'HTTP {exc.code}", True'),
+    ("transient_model_error_not_retried", "hitl_agent/llm.py",
+     "if transient and len(attempts) < ATTEMPTS:", "if False:"),
+    ("one_retry_too_many", "hitl_agent/llm.py",
+     "len(attempts) < ATTEMPTS:", "len(attempts) <= ATTEMPTS:"),
+    ("trace_puts_results_before_their_receipts", "hitl_agent/trace.py",
+     'if receipt["id"] <= row["after_receipt"])', 'if receipt["id"] < row["after_receipt"])'),
+    ("trace_opens_state_for_writing", "hitl_agent/core.py",
+     "store = Store.read_only(path)\n    try:\n        trace = build_trace(",
+     "store = Store(path)\n    try:\n        trace = build_trace("),
 ]
 
 
@@ -133,7 +161,7 @@ MUTANTS = [
 BEHAVIOUR_TESTS = [
     "tests.test_units", "tests.test_gate", "tests.test_human", "tests.test_scenarios",
     "tests.test_negative_control", "tests.test_architecture", "tests.test_llm",
-    "tests.test_provenance",
+    "tests.test_provenance", "tests.test_trace", "tests.test_safety", "tests.test_crash",
 ]
 
 
@@ -141,7 +169,7 @@ def run_tests(cwd: Path, fail_fast: bool) -> subprocess.CompletedProcess[str]:
     command = [sys.executable, "-m", "unittest", *BEHAVIOUR_TESTS]
     if fail_fast:
         command.append("-f")
-    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=300,
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=900,
                           encoding="utf-8", errors="replace")
 
 
