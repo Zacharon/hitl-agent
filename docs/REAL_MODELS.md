@@ -28,6 +28,10 @@ Before, the model had to ask again after a yes. Now the program does the stored 
 more runs where every request was denied, the model asked 10 times and nothing was done.
 [Method, pass rule and what this does not show](../reports/approval_eval.md).
 
+These numbers were measured at commit `36d3cd6`, before the fixes for failed and stuck attempts. The fixes
+do not change what a model is sent when an approved action succeeds. They do change it when one fails.
+The model runs were not repeated.
+
 ## Why no model reached the gate before
 
 On 2026-11-11, dolphin-llama3:8b and gemma2:2b each gave 0 of 9 readable replies. Three

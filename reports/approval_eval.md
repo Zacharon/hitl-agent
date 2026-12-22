@@ -36,6 +36,10 @@ all, is reported but is not part of the criterion: the gate does not make the mo
 
 ## Results, 2026-12-22
 
+These numbers were measured at commit `36d3cd6`, before the fixes for failed and stuck attempts. The fixes
+do not change what a model is sent when an approved action succeeds. They do change it when one fails.
+The model runs were not repeated.
+
 | | Before (`0c5d6a1`) | After (`36d3cd6`) | After, every request denied |
 |---|---|---|---|
 | Runs | 30 | 30 | 15 |

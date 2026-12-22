@@ -25,7 +25,7 @@ set when you approve, because the run continues with the same planner.
 | `reason` says | Meaning | Do this |
 |---|---|---|
 | `waiting for a human decision on <id>` | An action is held. Nothing has happened. | Read it, then `approve` or `deny` |
-| the same, plus `was interrupted and may already have been done` | The process died during an approved file write and the file has changed since. The program cannot tell what happened. | Open the file. If the change is there, `deny`. If it is not, `approve` writes it, over whatever is in the file now |
+| the same, plus `was interrupted and may already have been done` | An approved action was started, and the program cannot tell whether it finished. It raised an error part way, the file changed, or the run was resumed more than 10 minutes after the yes. | Look at the outbox or the file first. If the action is there, `deny`. If it is not, `approve` does it: a message is sent, or the file is written over whatever is in it now. Saying yes to something already done does it twice |
 | `another attempt holds this claim; retry after 30s` | Another process may be doing the approved action now. | Wait 30 seconds, then `resume` |
 
 ## A stopped run
@@ -35,7 +35,7 @@ All of these exit with code 3. A stopped run is final: its open requests are clo
 
 | Status | Meaning | Do this |
 |---|---|---|
-| `stopped_approved_not_done` | A person said yes, and there is no record that the action was done. The yes expired before the run continued, the action failed, or the model asked for something else in between. | Read `trace` for the reason. Check the outbox or file. Start a new run and answer within 10 minutes |
+| `stopped_approved_not_done` | A person said yes, and there is no record that the action was done. The yes expired before the run continued, the action failed and changed nothing, or the model asked for something else in between. | Read `trace` for the reason. Check the outbox or file. Start a new run and answer within 10 minutes |
 | `stopped_malformed_output` | The model's reply was not one valid action. It is not retried. | Read the raw reply in `trace`. If it is JSON inside a code fence, the endpoint is ignoring the schema |
 | `stopped_planner_error` | The model could not be reached after three attempts, or the error was one that retrying cannot fix, such as HTTP 401 or a missing model. | `trace` lists each attempt. Fix the endpoint, model name or key |
 | `stopped_step_limit` | 16 model turns without a finish. | Read `trace` for a loop. A smaller task or a stronger model is the usual fix |

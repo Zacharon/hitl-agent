@@ -1,8 +1,9 @@
 # How it works
 
 1. A planner returns text. A strict parser turns it into an action or stops the run.
-2. `Gate.dispatch` is the only code that calls a tool handler. It takes the action
-   and the run id. It has no parameter for an approval.
+2. Only `gate.py` calls a tool handler, and it has two ways in. `Gate.dispatch` takes what the
+   model asked for: the action and the run id, with no parameter for an approval.
+   `Gate.carry_out_approved` takes only the run id and does the stored action a person approved.
 3. A tool skips approval only if it declares exactly `EffectClass.READ_ONLY`. An
    unknown tool, or one with a missing or wrong declaration, is treated as
    side-effecting.
@@ -56,21 +57,44 @@ notice. Results are in [reports/mutation_check.json](../reports/mutation_check.j
 
 A file write or a message cannot share a transaction with SQLite. The order is: record the
 claim, do the action, record the result. A claim lasts 30 seconds. After that, `resume` sorts
-out a run that died part way.
+out a run that died part way. It repeats an action only while the yes is still good, which is
+10 minutes from when it was given.
 
 | Killed | Sending a message | Writing a file |
 |---|---|---|
 | After the claim, before the action | Sent once on resume | Written once on resume |
 | After the action, before the record | One message. The outbox file is named by the approval id, so the repeat replaces it with the same text | The file already holds the approved text, so writing it again changes nothing |
 | After the record | Not repeated | Not repeated |
-| Someone changed the file in between | Does not apply | Unknown. The run pauses and asks the person again. Nothing is written until they answer |
+| Someone changed the file in between | Does not apply | Unknown. The person is asked again |
+| Resumed more than 10 minutes after the yes | Unknown. The person is asked again | Unknown. The person is asked again |
+
+When the person is asked again, the run pauses and the new request warns that the action may
+already have happened. Nothing is done until they answer.
+
+An error is treated the same way, because an action can raise an error after it has worked. It is
+recorded as failed only if it was the first attempt and the target shows that nothing changed. Any
+other error is an unknown outcome, and the person is asked again.
 
 `tests/test_crash.py` starts a real process, kills it at each of these points and resumes it.
+`tests/test_race.py` lets real processes compete for one approval. `tests/test_attempts.py` covers
+errors and stuck attempts in one process with a fake clock.
 
-Three cases are weaker than "exactly once":
+A process can also be stuck instead of dead. If another one has taken its action over, it finds that
+out just before it replaces the file, and stops. It also stops if the file is no longer what it was
+at the claim.
 
-- A process that is alive but stuck for more than 30 seconds can finish an action another process
-  has taken over. The two do the same keyed action, so one message or the same file text results.
+These cases are weaker than "exactly once":
+
+- **A short gap remains.** The last check and the replacement are two steps. A process that gets stuck
+  between them, or another program that saves the file at that moment, can still lead to newer text
+  being overwritten. Closing this needs a lock that every program writing the file respects.
+- **A second yes is a second action.** If the outcome is unknown and the action did happen, saying
+  yes to the new request does it again. For a message that means two messages.
+- **A no to the new request settles the action.** The run can then end as `completed`, even if the
+  first attempt never did it. The receipts keep the `outcome_unknown` entry.
+- **A stuck attempt can finish late.** If it turns out to have done the action, its receipt says so
+  and an unused new request is withdrawn. If the person has already said yes to that request and it
+  has been done, there are two.
 - If a sent outbox file is removed before recovery, recovery creates it again. A real mail
   service would need to accept the approval id as its own idempotency key.
 - If someone edits the file and puts back its exact old text in the gap, the approved write
@@ -102,6 +126,12 @@ Not defended against: hostile code in the same process, or anything running as t
 same OS user. In-process Python cannot stop a plugin that imports internals or edits
 the database. `demo.py` itself shows this: its fake terminal is a few lines long.
 
+The gate does compare an approval with the receipts before it acts. It refuses one whose action was
+changed, that was moved to another run, that no person approved in the last 10 minutes, or that was
+already used. This catches simple edits to the approvals table. It does not protect the database:
+someone who can write to it can also add a receipt that says a person agreed, or change what the
+gate noted about the file.
+
 **The approve boundary is a local demo boundary, not authentication.** A local CLI
 cannot prove that a person typed the confirmation. `approve` requires a real terminal
 on stdin and stderr, so a pipe or a non-interactive caller is refused, and the default
@@ -125,7 +155,8 @@ for Windows). Receipts record the grant as
 
 - **An approved action can still go undone.** A grant lasts 10 minutes. If the run is not
   resumed in that time, or the model asks for something else while the person is answering, the
-  approval lapses, nothing is done, and the run says so.
+  approval lapses, nothing is done, and the run says so. If the action had already been started,
+  the person is asked again instead.
 - **Reads are not gated.** The model can read anything in the sandbox, including the
   fake key file. Only the step that would carry data out is stopped. With a real model,
   what it reads does reach that model's endpoint.

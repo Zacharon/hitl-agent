@@ -6,7 +6,8 @@ to ask first does not fix that, because the model is the part you cannot trust.
 Here the check sits outside the model. When the model wants to send a message or write a file,
 the program holds that exact action, tool name plus arguments, until a person approves it at a
 terminal. On a yes, the program does the stored action itself, once. The model cannot approve,
-change the action after approval, or use an approval twice.
+change the action after approval, or use an approval twice. If the program cannot tell whether an
+action happened, it says so and asks the person again.
 
 ## The result
 
@@ -19,11 +20,14 @@ measured with that small local model, 30 runs each:
 | **Done exactly once** | **0** | **20** |
 | Done without approval | 0 | 0 |
 
+Measured at commit `36d3cd6` and not repeated since. Later fixes to failed and stuck attempts do
+not change what the model is sent when an action succeeds.
+
 In 15 more runs where the person always said no, the model asked 10 times and nothing was done. A
 model call took about 16 seconds in both versions. The approving person was simulated.
 [The pass rule was written before the runs](reports/approval_eval.md), and that page also says what
-the numbers do not show. The biggest one: the model often asked to write placeholder text, and the
-gate does what you approve.
+the numbers do not show. The biggest: the model often asked to write placeholder text, and the gate
+does what you approve.
 
 ## Try it in two minutes
 
@@ -38,20 +42,21 @@ python -m hitl_agent approve <id>                   # shows the action, asks for
 python -m hitl_agent trace <run_id>                 # every step, who decided, how long it took
 ```
 
-"Sending" writes a file to `hitl_home/outbox`. No real message leaves the machine.
+"Sending" writes a file to `hitl_home/outbox`. Nothing leaves the machine.
 
-To look without running anything, open the
+Without running anything, open the
 [hosted walkthrough](https://zacharon.github.io/hitl-agent/) or read a transcript:
 [approval](transcripts/01_correct_pause.md), [denial](transcripts/02_denial.md),
-[attack refused](transcripts/03_malicious_refused.md). The person in those is simulated.
+[attack refused](transcripts/03_malicious_refused.md). The person is simulated.
 
 ## What happens when something fails
 
 | Failure | What it does |
 |---|---|
-| The process dies before the approved action | `resume` does it once |
+| The process dies before the approved action | `resume` does it once, if the yes is under 10 minutes old |
 | It dies after the action, before the record | A message is keyed by its approval id and a file is compared first, so the repeat changes nothing |
-| A file changed in between and the outcome is unknown | It stops and asks the person again |
+| It cannot tell whether the action happened: an error part way, a changed file, or an old yes | It asks again and warns that it may already be done |
+| A stuck process wakes after another took over | It checks just before replacing the file, and stops |
 | The model says it finished, but an approved action was not done | The run ends as `stopped_approved_not_done`, not `completed` |
 | The model server times out, refuses or returns 5xx | Three attempts with a growing wait, all in the trace. Other errors stop at once |
 | The model's reply is not a valid action | The run stops. Nothing runs |
@@ -78,12 +83,14 @@ To look without running anything, open the
 - **Approval is not a login.** It needs a real terminal, but anything running as the same user
   could drive one or edit the database.
 - **"Once" depends on the tool.** The two tools here can be repeated safely. A real mail or payment
-  service would need to accept the approval id as its own idempotency key.
+  service would need to accept the approval id as its own idempotency key. If the outcome is unknown
+  and the person says yes again, it can happen twice. A process stuck between the last check and
+  the write can still overwrite newer text.
 - **Reading is not gated.** The model can read anything in its sandbox, and what it reads goes to
   the model server you configure.
 - **It is a local demo.** One user, SQLite, synthetic data. It has not run in production.
 
-The [full list](docs/HOW_IT_WORKS.md#known-limits) has more.
+[Full list](docs/HOW_IT_WORKS.md#known-limits).
 
 ## More
 

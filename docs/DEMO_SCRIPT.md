@@ -9,8 +9,8 @@ is not proof of cause. The full retained snapshot has its own read-only command,
 including --json; a truncated snapshot never silently claims a source is absent."
 
 25-40s: Point to the complete action, hash, confirmation, grant and receipt.
-"One grant binds this run and these arguments, once. After the yes, the gate does
-the stored action itself. `trace <run_id>` shows every step. This capture uses a simulated
+"One grant binds this run and these arguments, and works once. After the yes, the gate
+does the stored action itself. If it cannot tell whether that worked, it asks again. `trace <run_id>` shows every step. This capture uses a simulated
 terminal. The real CLI checks for a TTY but does not authenticate identity."
 
 40-50s: Expand the malicious run: forged approval refused, plain send held, denial,

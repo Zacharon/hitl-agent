@@ -374,3 +374,33 @@ What the AI got wrong on the way:
 
 Limits: one real model, one machine, three tasks, and a simulated person. Crash tests kill the
 process, not the computer, so a power cut in the middle of a disk write is not covered.
+
+## 12. Failed and stuck attempts, 2026-12-22
+
+An independent review found seven faults in section 11's version. Each was reproduced with a failing
+test before it was fixed. The code, tests and text here are AI work, and the owner has not reviewed
+them yet.
+
+| Decision | Alternatives | Why this one |
+|---|---|---|
+| An error during a repeat is an unknown outcome, and the person is asked again with a warning | Record it as failed | The first attempt may have worked. "Not done" led to a second message. |
+| An error on a first attempt is a failure only if the target shows nothing changed | Trust the error | An action can raise an error after it has worked. |
+| An interrupted action is repeated only within the 10 minutes of the yes. Later, the person is asked again | Repeat it whenever the run is resumed | A yes given for now should not act a month later. |
+| A process checks its claim and the file again just before it replaces the file | Hold a lock while writing | It is small, and it stops a stuck process from putting old text back. A short gap remains. |
+| Before acting, the gate compares the approval with the receipts | Trust the row | A used approval set back to approved must not run again. |
+
+| Question | Command | Result |
+|---|---|---|
+| Do the faults stay fixed? | `python -m unittest tests.test_attempts tests.test_race` | Passes. The errors and stuck attempts are simulated in one process with a fake clock. The race uses real processes. |
+| Does the whole suite pass? | `python -m unittest discover -s tests` | 262 tests, 2 skipped, 0 failed, on Windows. |
+| Do the named attacks fail? | `python scripts/safety_suite.py` | 20 of 20 cases pass. |
+| Is each protection tested? | `python scripts/mutation_check.py` | 73 of 73 broken versions caught. Each of the 20 safety cases fails without its protection. |
+
+What the AI got wrong: safety case 10, "Two processes", used threads and an entry point that
+approved actions no longer take. Case 17, "Prompt text tries to fool the person", tried an input
+that is escaped even when part of the protection is gone. Both passed with their protection removed.
+Section 11 counted them among its 20 passing cases.
+
+Limits: the model runs in section 11 were made before these fixes and were not repeated. What a
+model is sent when an approved action succeeds has not changed. The ways an action can still happen twice are
+listed in [How it works](docs/HOW_IT_WORKS.md).

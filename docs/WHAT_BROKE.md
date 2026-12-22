@@ -7,6 +7,17 @@ tool or review found each one, is in [DIRECTION.md](../DIRECTION.md).
   action again after a person approved it. gemma3:4b was approved 4 times and never asked again.
   The design was wrong: it relied on the model for a step the program could do itself. The
   gate now carries out the stored action. [Before and after](../reports/approval_eval.md).
+- **An action that had happened could be called "not done".** A message was written, the process died,
+  and the retry raised an error. The run recorded a failure, the model asked again without a
+  warning, and a second yes sent a second message. An independent review found this, along with
+  a stuck process that could put old text back over newer approved text, and a losing process that
+  recorded a failure after the winner had finished. An unclear result is now called unknown and
+  the person is asked again with a warning. A process checks that it still holds the action just
+  before it replaces a file.
+- **Two safety cases passed with their protection removed.** The "two processes" case used threads and
+  an entry point that approved actions no longer take. It now races real processes. The case for
+  text that tries to fool the person did not try enough kinds of hidden character. It now does, and
+  the mutation check confirms that each of the 20 cases fails without its protection.
 - Two racing dispatchers originally produced two executed receipts for one send.
   A concurrency test caught it; a claim lease and checked state transition fixed it.
 - Independent model review caught approval after expiry while the prompt was open.

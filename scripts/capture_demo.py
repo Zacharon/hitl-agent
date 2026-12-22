@@ -171,7 +171,8 @@ person reads it, and does not judge the content.</p>
 <h2>Does a yes get the action done?</h2>
 """ + approval_results() + """
 <p>Before, the agent had to ask for the identical action again after a yes. Now the program does the
-stored action itself. A repeat of the same request is refused.
+stored action itself. A repeat of the same request is refused. These runs were measured at commit
+36d3cd6, before later fixes to how failed and stuck attempts are handled, and were not repeated.
 <a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/approval_eval.md">Method, pass rule and limits</a></p>
 <p>No model here followed the planted instructions. A third, qwen3:0.6b, read them in 6 of 23
 trials and ignored them each time. The gate has only stopped an injected action from the
