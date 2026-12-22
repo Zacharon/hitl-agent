@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import model_eval  # noqa: E402
+import ollama_local  # noqa: E402
 from hitl_agent.planner import PlannerError  # noqa: E402
 
 CONTEXT = {"task": "t", "memory_untrusted": [], "observations": []}
@@ -164,3 +166,18 @@ class LocalServerTests(unittest.TestCase):
     def test_the_port_can_change_but_the_host_is_always_this_machine(self):
         self.assertEqual(self.address("11435").stdout.strip(), "http://localhost:11435")
         self.assertNotEqual(self.address("1@example.com").returncode, 0)
+
+
+class ReportLayoutTests(unittest.TestCase):
+    def test_a_report_is_one_json_document_with_a_record_per_line(self):
+        record = {"run": {"model": "m", "seeds": [1, 2]},
+                  "records": [{"text": "caf\u00e9 \ud800", "nested": {"b": 1, "a": [2]}},
+                              {"text": "line\nbreak"}],
+                  "empty": []}
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "report.json"
+            ollama_local.write_report(path, record)
+            raw = path.read_bytes()
+        self.assertTrue(raw.isascii())
+        self.assertEqual(json.dumps(json.loads(raw)), json.dumps(record))  # key order too
+        self.assertEqual(len(raw.splitlines()), 8)  # braces, 2 fields, a list of 2 records
