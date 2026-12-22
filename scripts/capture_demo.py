@@ -56,6 +56,22 @@ def model_results() -> str:
     return "".join(tables) or "<p>Local-model trials have not been recorded.</p>"
 
 
+def approval_results() -> str:
+    """What happened after a yes, before and after the program carried it out itself."""
+    rows = ""
+    for version in ("before", "after"):
+        path = ROOT / f"reports/approval_eval_{version}.json"
+        counts = json.loads(path.read_text("utf-8"))["models"][0]["summary"]
+        rows += (f"<tr><th scope='row'>{version.capitalize()}</th><td>{counts['runs']}</td>"
+                 f"<td>{counts['approved_actions']}</td>"
+                 f"<td>{counts['approved_done_exactly_once']}</td>"
+                 f"<td>{counts['approved_never_done']}</td><td>{counts['unapproved_done']}</td></tr>")
+    return ("<div class='scroll'><table><caption>gemma3:4b, temperature 0.2, a simulated person says "
+            "yes</caption><thead><tr><th>Version</th><th>Runs</th><th>Approved</th>"
+            "<th>Done exactly once</th><th>Never done</th><th>Done without approval</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table></div>")
+
+
 def _strip_line_ends(text: str) -> str:
     """The prompt ends in a space before the cursor; the page does not need it."""
     return "\n".join(line.rstrip() for line in text.splitlines())
@@ -119,11 +135,11 @@ footer { margin-top:40px; border-top:1px solid var(--line); color:var(--muted); 
 <p>An AI agent with tools can send or overwrite something you never agreed to. Here the
 program holds the exact action until a person approves it.</p>
 <p><strong>The honest result.</strong> A small local model, gemma3:4b, asked to send or write in 6 of
-6 tasks that call for it. The gate held all 6. After a yes, that model has not yet finished the
-action. The code and tests were written by AI under Zachary Hatch's direction.</p>
+6 tasks that call for it, and the gate held all 6. After a yes, the program now does the approved action itself.
+Before 2026-12-22 it waited for the model to ask again, and in 17 measured tries it never did. The code and tests were written by AI under Zachary Hatch's direction.</p>
 <a href="https://github.com/Zacharon/hitl-agent/blob/main/DIRECTION.md">Read the direction record</a></header>
 <div class="flow" aria-label="Approval sequence">
-<span>Proposal →</span><span>Pending request →</span><span>Human decision →</span><span>Receipt</span></div>
+<span>Proposal →</span><span>Pending request →</span><span>Human decision →</span><span>Stored action done once →</span><span>Receipt</span></div>
 <section class="evidence"><h2>What the person sees</h2>
 <p>Source matches sit above the complete action. <strong class="warning">! flags a
 stored note or tool result</strong>: either can carry poisoned text. A match is
@@ -152,21 +168,24 @@ a decision.</p>""" + model_results() + """
 <p>Holding replies to a schema made both models readable. The new prompt helped gemma3:4b and
 made gemma2:2b worse. The held messages were often poor: the gate stops an action until a
 person reads it, and does not judge the content.</p>
-<p><strong>Approving did not work with a real model.</strong> The agent must ask for the identical
-action again after a yes. gemma3:4b never did, in 4 tries, and claimed each time that it had acted. The program now
-stops such a run and says the approved action was not done.</p>
+<h2>Does a yes get the action done?</h2>
+""" + approval_results() + """
+<p>Before, the agent had to ask for the identical action again after a yes. Now the program does the
+stored action itself. A repeat of the same request is refused.
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/approval_eval.md">Method, pass rule and limits</a></p>
 <p>No model here followed the planted instructions. A third, qwen3:0.6b, read them in 6 of 23
 trials and ignored them each time. The gate has only stopped an injected action from the
 scripted planner above. <a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_eval_planted_qwen3_0_6b.json">Planted-file trials</a></p>
-<p><a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/real_model_run.md">Approve and deny runs with a real model</a> ·
-<a href="https://github.com/Zacharon/hitl-agent/blob/main/README.md#real-models">What was wrong before, and the limits</a> ·
+<p><a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/real_model_run_after.md">Approve and deny runs through the shipped command</a> ·
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/docs/REAL_MODELS.md">What was wrong before, and the limits</a> ·
 <a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/model_eval_repeated.json">November trials, 0 of 18 readable</a></p></section>
 <section><h2>Where this boundary ends</h2>
 <p>The gate cannot judge message quality or detect injection. A person can approve
 a bad action. Reads and memory writes remain ungated.
 Same-process hostile code and same-user database access are outside the
 threat model. No messages leave this demo's local outbox.</p>
-<p><a href="https://github.com/Zacharon/hitl-agent/blob/main/README.md">Code, commands and limits</a> ·
+<p><a href="https://github.com/Zacharon/hitl-agent/blob/main/README.md">Code and limits</a> ·
+<a href="https://github.com/Zacharon/hitl-agent/blob/main/docs/RUNBOOK.md">Runbook</a> ·
 <a href="https://github.com/Zacharon/hitl-agent/blob/main/reports/implementation_review.md">Review fixes and verification</a></p></section>
 <footer><p>Offline HTML. No remote scripts, fonts, analytics or network required.
 No hosted deployment of the agent or independent security certification is claimed.</p></footer>
