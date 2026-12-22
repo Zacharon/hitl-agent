@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 33,
-  "mutants_killed": 33,
+  "mutants_total": 42,
+  "mutants_killed": 42,
   "survivors": [],
   "results": [
     {
@@ -73,6 +73,46 @@
       "mutant": "malformed_output_skipped_not_stopped",
       "killed": true,
       "caught_by": "tests.test_scenarios.CliTests.test_stopped_run_exits_non_zero"
+    },
+    {
+      "mutant": "finish_hides_an_unused_grant",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_crash_after_retiring_the_grant_does_not_turn_into_completed"
+    },
+    {
+      "mutant": "finish_is_not_one_transaction",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_nothing_can_slip_in_between_retiring_requests_and_finishing"
+    },
+    {
+      "mutant": "stop_leaves_open_requests",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_stopped_run_leaves_nothing_to_approve_or_use"
+    },
+    {
+      "mutant": "finished_run_accepts_new_requests",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_late_advance_cannot_reopen_a_finished_run"
+    },
+    {
+      "mutant": "finished_run_can_be_overwritten",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_late_finish_does_not_turn_a_stopped_run_into_completed"
+    },
+    {
+      "mutant": "finished_run_can_still_be_approved",
+      "killed": true,
+      "caught_by": "tests.test_gate.BindingTests.test_every_changed_argument_invalidates_the_grant"
+    },
+    {
+      "mutant": "finish_forgets_a_grant_dropped_for_another_action",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_crash_after_retiring_the_grant_does_not_turn_into_completed"
+    },
+    {
+      "mutant": "finish_leaves_an_open_request",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_request_left_open_when_the_run_finishes_cannot_be_approved"
     },
     {
       "mutant": "sandbox_containment_removed",
@@ -168,6 +208,11 @@
       "mutant": "snapshot_opens_state_for_writing",
       "killed": true,
       "caught_by": "tests.test_provenance.ProvenanceTests.test_snapshot_does_not_initialise_an_empty_or_lone_database"
+    },
+    {
+      "mutant": "receipt_check_opens_state_for_writing",
+      "killed": true,
+      "caught_by": "tests.test_provenance.ProvenanceTests.test_checking_receipts_does_not_initialise_an_empty_database"
     }
   ]
 }

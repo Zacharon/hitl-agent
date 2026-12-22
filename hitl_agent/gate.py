@@ -100,6 +100,10 @@ class Gate:
     ) -> DispatchResult:
         now = self.clock()
         with self.store.tx():
+            if self.store.run_is_over(run_id):
+                # An advance that started before the run ended. Nothing may be opened or used now.
+                return self._refuse(call, run_id, digest, "refused_run_over",
+                                    "this run has already finished")
             self._invalidate_other_actions(call, run_id, digest, now)
             row = self.store.find_active_approval(run_id, digest)
             if row is not None and self._has_lapsed(row, now):
@@ -199,6 +203,29 @@ class Gate:
                 other.action_hash, other.id, "approval_invalidated",
                 "the run asked for a different action",
             )
+
+    def close_grants(self, run_id: str) -> list[Approval]:
+        """Retire open requests and unused grants; return every approved action not done.
+
+        Worked out from the stored approvals each time, so a crash, a resume or a second
+        advance of the same run gives the same answer. Can only take permission away.
+        Call it in the transaction that ends the run, so nothing can be opened in between.
+        """
+        now = self.clock()
+        with self.store.tx():
+            for row in self.store.approvals_for_run(run_id):
+                # A request left open could be approved later, for a run that has ended.
+                if self.store.transition(row.id, ("pending", "approved"), "invalidated"):
+                    self.store.insert_receipt(
+                        now, run_id, "gate", row.tool, summarize_args(row.args), row.action_hash,
+                        row.id, "approval_unused", "the run finished without using this request",
+                    )
+            rows = self.store.approvals_for_run(run_id)
+        # An approval that lapsed, failed or was retired can be asked for again. If the person
+        # then says no, that later answer is the one that counts.
+        settled = {row.action_hash for row in rows if row.status in ("consumed", "denied")}
+        return [row for row in rows
+                if row.grant_expires_at is not None and row.action_hash not in settled]
 
     def _has_lapsed(self, row: Approval, now: int) -> bool:
         if row.status == "pending":

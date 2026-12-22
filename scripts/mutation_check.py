@@ -59,6 +59,26 @@ MUTANTS = [
      '"SELECT * FROM approvals WHERE ? IS NOT NULL AND action_hash = ? AND status IN"'),
     ("malformed_output_skipped_not_stopped", "hitl_agent/orchestrator.py",
      'return self._stop(run_id, "stopped_malformed_output", str(exc))', "continue"),
+    ("finish_hides_an_unused_grant", "hitl_agent/orchestrator.py",
+     "if not undone:", "if True:"),
+    ("finish_is_not_one_transaction", "hitl_agent/orchestrator.py",
+     "        with self.store.tx():\n            undone =", "        if True:\n            undone ="),
+    ("stop_leaves_open_requests", "hitl_agent/orchestrator.py",
+     "            self.gate.close_grants(run_id)\n            self.store.insert_receipt",
+     "            self.store.insert_receipt"),
+    ("finished_run_accepts_new_requests", "hitl_agent/gate.py",
+     "if self.store.run_is_over(run_id):", "if False:"),
+    ("finished_run_can_be_overwritten", "hitl_agent/store.py",
+     '" AND status NOT IN (SELECT value FROM json_each(?))"',
+     '" AND ? IS NOT NULL"'),
+    ("finished_run_can_still_be_approved", "hitl_agent/store.py",
+     "AND NOT EXISTS (SELECT 1 FROM runs", "AND 1 OR NOT EXISTS (SELECT 1 FROM runs"),
+    ("finish_forgets_a_grant_dropped_for_another_action", "hitl_agent/gate.py",
+     "if row.grant_expires_at is not None and row.action_hash not in settled]",
+     'if row.status == "approved"]'),
+    ("finish_leaves_an_open_request", "hitl_agent/gate.py",
+     'if self.store.transition(row.id, ("pending", "approved"), "invalidated"):',
+     'if self.store.transition(row.id, ("approved",), "invalidated"):'),
     ("sandbox_containment_removed", "hitl_agent/sandbox.py",
      "not candidate.is_relative_to(self.root)", "False"),
     ("failed_transaction_commits", "hitl_agent/store.py",
@@ -99,7 +119,11 @@ MUTANTS = [
     ("snapshot_creates_state", "hitl_agent/cli.py",
      'if args.command == "snapshot":', "if False:"),
     ("snapshot_opens_state_for_writing", "hitl_agent/core.py",
-     "store = Store.read_only(path)", "store = Store(path)"),
+     "store = Store.read_only(path)\n    try:\n        return snapshot_from_store(",
+     "store = Store(path)\n    try:\n        return snapshot_from_store("),
+    ("receipt_check_opens_state_for_writing", "hitl_agent/core.py",
+     "store = Store.read_only(path)\n    try:\n        try:\n            rows = store.receipts(",
+     "store = Store(path)\n    try:\n        try:\n            rows = store.receipts("),
 ]
 
 
@@ -126,6 +150,16 @@ def first_failure(stderr: str) -> str:
     return match.group(2) if match else "(no test named in output)"
 
 
+def stale_patterns(root: Path = ROOT) -> list[str]:
+    """Mutants whose source text no longer matches exactly one place in the code."""
+    stale = []
+    for name, relative, old, _ in MUTANTS:
+        found = (root / relative).read_bytes().decode("utf-8").count(old)
+        if found != 1:
+            stale.append(f"mutant {name} expects one match in {relative}, found {found}")
+    return stale
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", default=None, help="run one mutant and do not write the report")
@@ -134,6 +168,10 @@ def main(argv: list[str] | None = None) -> int:
     selected = [m for m in MUTANTS if args.only in (None, m[0])]
     if not selected:
         print(f"error: no mutant named {args.only}", file=sys.stderr)
+        return 2
+    stale = stale_patterns()
+    if stale:  # checked before the long run, not halfway through it
+        print("\n".join(f"error: {line}" for line in stale), file=sys.stderr)
         return 2
 
     with tempfile.TemporaryDirectory(prefix="hitl-mut-", ignore_cleanup_errors=True) as temp:
@@ -150,10 +188,6 @@ def main(argv: list[str] | None = None) -> int:
         for name, relative, old, new in selected:
             path = work / relative
             original = path.read_bytes().decode("utf-8")
-            if original.count(old) != 1:
-                print(f"error: mutant {name} expects one match in {relative}, "
-                      f"found {original.count(old)}", file=sys.stderr)
-                return 2
             path.write_bytes(original.replace(old, new).encode("utf-8"))
             try:
                 outcome = run_tests(work, fail_fast=True)

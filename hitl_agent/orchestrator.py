@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Callable
 
 from .actions import Finish, MalformedAction, Remember, ToolCall, parse_action
@@ -34,6 +35,8 @@ class Orchestrator:
     def advance(self, run_id: str) -> dict[str, Any]:
         """Run until the agent finishes, pauses for a person, or is stopped."""
         for _ in range(MAX_STEPS_PER_ADVANCE):
+            if self.store.run_is_over(run_id):  # another advance of this run ended it
+                return self._stored(run_id)
             context = self._context(run_id)
             try:
                 raw = self.planner.next_action(context)
@@ -49,7 +52,7 @@ class Orchestrator:
                 return self._stop(run_id, "stopped_malformed_output", str(exc))
 
             if isinstance(action, Finish):
-                return self._set(run_id, COMPLETED, action.message)
+                return self._finish(run_id, action.message)
             if isinstance(action, Remember):
                 self._remember(run_id, action)
                 continue
@@ -110,16 +113,39 @@ class Orchestrator:
                 now,
             )
 
+    # Both ways a run can end retire its open requests in the same transaction, so no
+    # other advance and no person can act on the run between the two.
+    def _finish(self, run_id: str, message: str) -> dict[str, Any]:
+        with self.store.tx():
+            undone = self.gate.close_grants(run_id)
+            if not undone:
+                return self._set(run_id, COMPLETED, message)
+            # The model may say the work is done. The approval record says it is not.
+            names = ", ".join(sorted({f"{row.tool} ({row.id})" for row in undone}))
+            return self._stop(
+                run_id, "stopped_approved_not_done",
+                f"a person approved {names}, but there is no record that it was done. "
+                f"The model's closing message: {json.dumps(message[:200])}")
+
     def _stop(self, run_id: str, outcome: str, reason: str) -> dict[str, Any]:
         now = self.clock()
         with self.store.tx():
+            if self.store.run_is_over(run_id):
+                return self._stored(run_id)
+            self.gate.close_grants(run_id)
             self.store.insert_receipt(now, run_id, "model", "-", "-", None, None, outcome, reason)
-            self.store.set_run_status(run_id, STOPPED, f"{outcome}: {reason}", now)
-        return {"run_id": run_id, "status": STOPPED, "reason": f"{outcome}: {reason}",
-                "approval_id": None}
+            return self._set(run_id, STOPPED, f"{outcome}: {reason}")
 
     def _set(
         self, run_id: str, status: str, reason: str, approval_id: str | None = None
     ) -> dict[str, Any]:
-        self.store.set_run_status(run_id, status, reason, self.clock())
+        if not self.store.set_run_status(run_id, status, reason, self.clock()):
+            return self._stored(run_id)
         return {"run_id": run_id, "status": status, "reason": reason, "approval_id": approval_id}
+
+    def _stored(self, run_id: str) -> dict[str, Any]:
+        """What is on record for a run that ended while this advance was still working."""
+        run = self.store.get_run(run_id)
+        assert run is not None
+        return {"run_id": run_id, "status": run["status"], "reason": run["reason"],
+                "approval_id": None}

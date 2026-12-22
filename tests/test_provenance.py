@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import unittest
 from typing import Any
 from unittest.mock import patch
 
@@ -278,6 +277,15 @@ class ProvenanceTests(EnvTestCase):
         self.assertEqual(json.loads(result.stdout)["approval_id"], approval_id)
         self.assertEqual(sorted(p.name for p in lone.iterdir()), ["agent.db"])
         self.assertEqual((lone / "agent.db").read_bytes(), before)
+
+    def test_checking_receipts_does_not_initialise_an_empty_database(self) -> None:
+        empty = self.home / "empty-receipts"
+        empty.mkdir()
+        (empty / "agent.db").write_bytes(b"")
+        result = cli(empty, "verify-receipts")
+        self.assertEqual(result.returncode, core.EXIT_ERROR, result.stderr)
+        self.assertEqual(sorted(p.name for p in empty.iterdir()), ["agent.db"])
+        self.assertEqual((empty / "agent.db").stat().st_size, 0)
 
     def test_rows_from_the_interim_turn_link_format_keep_their_turn(self) -> None:
         """An earlier revision of this branch linked every hold by `model_turn`."""

@@ -24,7 +24,7 @@ from .planner import Planner, PlannerError, ScriptedPlanner
 from .provenance import snapshot_text, snapshot_view
 from .sandbox import Sandbox
 from .scenarios import COMMON_FILES, SCENARIOS
-from .store import Approval, Store
+from .store import FINISHED, Approval, Store
 from .tools import ToolContext, ToolSpec, atomic_write, default_registry
 
 EXIT_OK = 0
@@ -129,7 +129,7 @@ def cmd_resume(env: Env, run_id: str) -> CommandResult:
     run = env.store.get_run(run_id)
     if run is None:
         raise CommandError(f"no run with id {run_id}")
-    if run["status"] in (COMPLETED, "stopped"):
+    if run["status"] in FINISHED:
         raise CommandError(f"run {run_id} is {run['status']} and cannot be resumed")
     waiting = [a for a in env.store.list_approvals("pending") if a.run_id == run_id]
     if waiting:

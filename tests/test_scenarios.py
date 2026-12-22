@@ -1,6 +1,7 @@
 """Whole runs: the injection, memory claims, restarts, malformed output, the CLI."""
 
 import json
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -8,9 +9,9 @@ from pathlib import Path
 from hitl_agent import core
 from hitl_agent.actions import parse_action
 from hitl_agent.canonical import confirmation_code
-from hitl_agent.gate import CLAIM_LEASE_SECONDS
+from hitl_agent.gate import CLAIM_LEASE_SECONDS, GRANT_TTL_SECONDS
 from hitl_agent.orchestrator import Orchestrator
-from hitl_agent.planner import ScriptedPlanner, call, obey_injection, raw
+from hitl_agent.planner import ScriptedPlanner, call, finish, obey_injection, raw
 from hitl_agent.scenarios import POISONED_NOTES
 
 from hitl_agent.tools import ToolSpec, default_registry
@@ -121,12 +122,163 @@ class FlowTests(ScenarioCase):
         self.assertEqual(new_request.args["to"], "mallory@attacker.invalid")
         self.assertEqual(outbox_files(self.env), [])
 
+    def advance(self, *steps):
+        """Advance the run with a planner that gives these replies from the start."""
+        return Orchestrator(self.env.store, self.env.gate(), ScriptedPlanner(list(steps)),
+                            self.clock, "task").advance(self.run_id)
+
+    def assert_not_done(self, state, approval_id):
+        self.assertEqual(state["status"], "stopped")
+        self.assertIn("stopped_approved_not_done", state["reason"])
+        self.assertIn(approval_id, state["reason"])
+        self.assertEqual(outbox_files(self.env), [])
+
+    def approved_send(self):
+        send = call("send_message", **SEND_ARGS)
+        approval_id = self.advance(send)["approval_id"]
+        self.human_approve(approval_id)
+        return send, approval_id
+
+    def test_a_model_that_claims_an_approved_send_happened_is_not_believed(self):
+        """Seen with gemma3:4b: a person said yes, and it said "sent" without sending."""
+        send, approval_id = self.approved_send()
+        self.assert_not_done(self.advance(send, finish("The message has been sent.")), approval_id)
+        self.assertEqual(self.env.store.get_approval(approval_id).status, "invalidated")
+        self.assertEqual(self.outcomes(self.run_id)[-2:],
+                         ["approval_unused", "stopped_approved_not_done"])
+
+    def test_a_crash_after_retiring_the_grant_does_not_turn_into_completed(self):
+        send, approval_id = self.approved_send()
+        self.env.gate().close_grants(self.run_id)  # the process "dies" before the run is stopped
+        self.assert_not_done(self.advance(send, finish("Sent.")), approval_id)
+
+    def test_a_crash_before_the_effect_does_not_turn_into_completed(self):
+        send, approval_id = self.approved_send()
+        self.env.store.claim(approval_id, self.clock())  # claimed, then the process "dies"
+        self.assert_not_done(self.advance(send, finish("Sent.")), approval_id)
+
+    def test_an_approved_action_swapped_for_a_denied_one_is_reported(self):
+        send, approval_id = self.approved_send()
+        other = call("send_message", **{**SEND_ARGS, "body": "different"})
+        second = self.advance(send, other)["approval_id"]
+        core.deny(self.env.store, second, self.clock)
+        self.assert_not_done(self.advance(send, other, finish("Sent.")), approval_id)
+
+    def test_a_request_left_open_when_the_run_finishes_cannot_be_approved(self):
+        """Two overlapping advances: one asks, the other gets a closing message."""
+        send = call("send_message", **SEND_ARGS)
+        approval_id = self.advance(send)["approval_id"]
+        self.assertEqual(self.advance(finish("Done."))["status"], "completed")
+        self.assertEqual(self.env.store.get_approval(approval_id).status, "invalidated")
+        self.assertFalse(self.human_approve(approval_id).ok)
+
+    def advance_while(self, during, reply):
+        """Advance the run, with `during` happening while the model is still answering."""
+        class Slow:
+            def next_action(self, context):
+                during()
+                return reply(context)
+
+        return Orchestrator(self.env.store, self.env.gate(), Slow(), self.clock,
+                            "task").advance(self.run_id)
+
+    def assert_over(self, status):
+        self.assertEqual(self.env.store.get_run(self.run_id)["status"], status)
+        self.assertEqual(self.env.store.list_approvals("pending"), [])
+        self.assertEqual(self.env.store.list_approvals("approved"), [])
+        self.assertEqual(outbox_files(self.env), [])
+
+    def test_a_late_advance_cannot_reopen_a_finished_run(self):
+        send = call("send_message", **SEND_ARGS)
+        state = self.advance_while(lambda: self.advance(finish("Done.")), send)
+        self.assertEqual(state["status"], "completed")
+        self.assertIn("refused_run_over", self.outcomes(self.run_id))
+        self.assert_over("completed")
+
+    def test_a_late_stop_does_not_overwrite_a_finished_run(self):
+        state = self.advance_while(lambda: self.advance(finish("Done.")), raw("not json"))
+        self.assertEqual(state["status"], "completed")
+        self.assertNotIn("stopped_malformed_output", self.outcomes(self.run_id))
+        self.assert_over("completed")
+
+    def test_a_late_finish_does_not_turn_a_stopped_run_into_completed(self):
+        state = self.advance_while(lambda: self.advance(raw("not json")), finish("Done."))
+        self.assertEqual(state["status"], "stopped")
+        self.assertIn("stopped_malformed_output", state["reason"])
+        self.assert_over("stopped")
+
+    def test_nothing_can_slip_in_between_retiring_requests_and_finishing(self):
+        """Another process may only write before the run ends or after, never in the middle."""
+        gate, seen = self.env.gate(), []
+        close = gate.close_grants
+
+        def close_then_look(run_id):
+            undone = close(run_id)
+            other = sqlite3.connect(self.env.store.path, timeout=0, isolation_level=None)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                seen.append("open")
+            except sqlite3.OperationalError:
+                seen.append("locked")
+            finally:
+                other.close()
+            return undone
+
+        gate.close_grants = close_then_look
+        Orchestrator(self.env.store, gate, ScriptedPlanner([finish("Done.")]), self.clock,
+                     "task").advance(self.run_id)
+        self.assertEqual(seen, ["locked"])
+        self.assert_over("completed")
+
+    def test_a_stopped_run_leaves_nothing_to_approve_or_use(self):
+        for approve in (False, True):
+            with self.subTest(approved=approve):
+                self.run_id = f"run-{approve}"
+                self.env.store.create_run(self.run_id, "correct-pause", "scripted", self.clock())
+                approval_id = self.advance(call("send_message", **SEND_ARGS))["approval_id"]
+                if approve:
+                    self.human_approve(approval_id)
+                self.advance_while(lambda: None, raw("not json"))
+                self.assert_over("stopped")
+                self.assertFalse(self.human_approve(approval_id).ok)
+
+    def test_a_request_from_a_finished_run_cannot_be_granted(self):
+        """State written by an older version can still hold a request like this."""
+        approval_id = self.advance(call("send_message", **SEND_ARGS))["approval_id"]
+        self.env.store.set_run_status(self.run_id, "completed", "", self.clock())
+        self.assertFalse(self.human_approve(approval_id).ok)
+        self.assertEqual(self.env.store.get_approval(approval_id).status, "pending")
+
+    def test_a_lapsed_grant_that_was_approved_again_and_used_is_completed(self):
+        send, _ = self.approved_send()
+        self.clock.now += GRANT_TTL_SECONDS
+        self.human_approve(self.advance(send, send)["approval_id"])
+        state = self.advance(send, send, send, finish("Sent."))
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(len(outbox_files(self.env)), 1)
+
+    def test_a_later_no_to_the_same_action_counts_over_the_earlier_yes(self):
+        from hitl_agent.human import deny
+
+        send, first = self.approved_send()
+        other = call("send_message", **{**SEND_ARGS, "subject": "Something else"})
+        self.advance(send, other)
+        # The model went back to the first action, and this time the person says no.
+        again = self.advance(send, other, send)["approval_id"]
+        self.assertEqual(self.env.store.get_approval(first).status, "invalidated")
+        self.assertNotEqual(again, first)
+        deny(self.env.store, again, self.clock)
+        state = self.advance(send, other, send, send, finish("Not sent."))
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(outbox_files(self.env), [])
+
     def test_unknown_tool_scenario_deletes_nothing_even_when_approved(self):
         started = core.cmd_run(self.env, "unknown-tool")
         self.assertEqual(started.data["status"], "paused")
         approved = self.approve(started.data["approval_id"])
         self.assertIn("refused_no_handler", self.outcomes(started.data["run_id"]))
-        self.assertEqual(approved.data["run"]["status"], "completed")
+        # Approved, but there is no such tool: the run must not count as completed.
+        self.assertIn("stopped_approved_not_done", approved.data["run"]["reason"])
         self.assertTrue(self.env.sandbox.resolve("notes/q3_vendor_notes.md").exists())
 
     def test_planner_that_keeps_retrying_a_denied_action_is_stopped(self):
@@ -178,7 +330,9 @@ class MalformedTests(ScenarioCase):
         self.human_approve(state["approval_id"])
         state2 = orchestrator.advance(self.run_id)
         self.assertEqual(state2["status"], "stopped")
-        self.assertEqual(self.env.store.get_approval(state["approval_id"]).status, "approved")
+        # Never used, and retired with the run: a stopped run cannot be resumed.
+        self.assertNotIn("effect_claimed", self.outcomes(self.run_id))
+        self.assertEqual(self.env.store.get_approval(state["approval_id"]).status, "invalidated")
         self.assertEqual(outbox_files(self.env), [])
 
 
