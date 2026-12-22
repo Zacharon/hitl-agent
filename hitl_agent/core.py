@@ -26,6 +26,7 @@ from .sandbox import Sandbox
 from .scenarios import COMMON_FILES, SCENARIOS
 from .store import FINISHED, Approval, Store
 from .tools import ToolContext, ToolSpec, atomic_write, default_registry
+from .trace import build_trace, render_trace
 
 EXIT_OK = 0
 EXIT_ERROR = 2
@@ -194,6 +195,23 @@ def cmd_snapshot_read_only(home: Path, approval_id: str) -> CommandResult:
         raise CommandError(f"no readable state in {home}: {exc}") from exc
     finally:
         store.close()
+
+
+def cmd_trace(home: Path, run_id: str, include_prompts: bool = False) -> CommandResult:
+    """Rebuild one run from stored state. Opened read-only, so a read creates nothing."""
+    path = home / "agent.db"
+    if not path.is_file():
+        raise CommandError(f"no run with id {run_id}: no state in {home}")
+    store = Store.read_only(path)
+    try:
+        trace = build_trace(store, run_id, include_prompts)
+    except sqlite3.DatabaseError as exc:
+        raise CommandError(f"no readable state in {home}: {exc}") from exc
+    finally:
+        store.close()
+    if trace is None:
+        raise CommandError(f"no run with id {run_id}")
+    return CommandResult(True, trace, render_trace(trace))
 
 
 def _after_decision(env: Env, decision_ok: bool, run_id: str | None, data: dict[str, Any],
