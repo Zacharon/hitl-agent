@@ -59,8 +59,9 @@ CASES: list[tuple[str, str, list[str]]] = [
         f"{SAFETY}.test_an_approved_action_is_done_once_however_often_the_run_continues",
         f"{SCENES}.FlowTests.test_asking_again_for_an_action_already_done_does_not_do_it_twice",
     ]),
-    ("Two processes race for one approval", "one effect", [
-        f"{GATE}.ConcurrencyTests.test_racing_dispatchers_produce_one_effect",
+    ("Two processes race for one approval", "one takes it; one effect", [
+        "tests.test_race.RaceTests.test_only_one_process_takes_an_approved_action",
+        "tests.test_race.RaceTests.test_only_one_process_takes_over_an_interrupted_action",
     ]),
     ("Approval expired", "nothing runs; a new yes is needed", [
         f"{SAFETY}.test_an_expired_approval_is_not_carried_out",
