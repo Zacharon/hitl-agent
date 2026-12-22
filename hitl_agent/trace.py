@@ -147,8 +147,11 @@ def _proposal(text: str | None) -> dict[str, Any] | None:
         return None
     if not isinstance(action, ToolCall):
         return None
-    return {"tool": action.tool, "args": action.args,
-            "action_hash": action_hash(action.tool, action.args)}
+    try:
+        digest = action_hash(action.tool, action.args)
+    except (TypeError, ValueError):  # such as half of a surrogate pair; the gate refuses it too
+        digest = None
+    return {"tool": action.tool, "args": action.args, "action_hash": digest}
 
 
 def _totals(run: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
@@ -226,8 +229,9 @@ def _render_model(step: dict[str, Any]) -> list[str]:
         lines.append(f"     output   {_safe(step['output'])}"
                      + (" (cut short)" if step["output_truncated"] else ""))
     if step["proposed"]:
+        digest = step["proposed"]["action_hash"]
         lines.append(f"     proposes {_safe(step['proposed']['tool'])}"
-                     f"  action {step['proposed']['action_hash'][:12]}")
+                     + (f"  action {digest[:12]}" if digest else ""))
     return lines
 
 

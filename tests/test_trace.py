@@ -45,6 +45,20 @@ class TraceTests(EnvTestCase):
     def trace(self, run_id: str, prompts: bool = False) -> dict:
         return core.cmd_trace(self.home, run_id, prompts).data
 
+    def test_arguments_that_cannot_be_hashed_are_shown_without_a_hash(self):
+        broken = json.dumps({"type": "tool_call", "tool": "send_message",
+                             "args": {**SEND_ARGS, "body": "\ud800"}})
+        endpoint = FakeEndpoint([(200, broken), (200, FINISH)])
+        self.addCleanup(endpoint.close)
+        settings = {"LLM_BASE_URL": endpoint.url, "LLM_MODEL": "test-model"}
+        with mock.patch.dict("os.environ", settings):
+            run_id = core.cmd_run(self.env, "correct-pause", "llm").data["run_id"]
+        proposed = self.trace(run_id)["steps"][0]["proposed"]
+        self.assertEqual((proposed["tool"], proposed["action_hash"]), ("send_message", None))
+        code, out, _ = run_cli("--home", str(self.home), "trace", run_id)
+        self.assertEqual(code, 0)
+        self.assertIn("proposes send_message\n", out)
+
     def test_every_step_is_there_in_the_order_it_happened(self):
         steps = self.trace(self.model_run())["steps"]
         story = [(step["kind"], step.get("decision") or step.get("outcome")) for step in steps]
