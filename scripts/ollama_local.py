@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-BASE_URL = "http://localhost:11434"
+# Only the port can be changed: the host is always this machine.
+BASE_URL = f"http://localhost:{int(os.environ.get('OLLAMA_LOCAL_PORT', '11434'))}"
 ROOT = Path(__file__).resolve().parents[1]
 
 

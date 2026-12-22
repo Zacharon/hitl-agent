@@ -4,6 +4,8 @@ No model or network is involved: the request function is replaced.
 """
 
 import json
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -150,3 +152,15 @@ class DecisionCountTests(unittest.TestCase):
     def test_a_run_where_nobody_was_asked_proves_nothing(self):
         _, counts = self.decided("approve", FINISH)
         self.assertFalse(counts["meets_criterion"])
+
+
+class LocalServerTests(unittest.TestCase):
+    def address(self, port):
+        env = {**os.environ, "OLLAMA_LOCAL_PORT": port}
+        return subprocess.run(
+            [sys.executable, "-c", "import ollama_local; print(ollama_local.BASE_URL)"],
+            cwd=Path(model_eval.__file__).parent, env=env, capture_output=True, text=True)
+
+    def test_the_port_can_change_but_the_host_is_always_this_machine(self):
+        self.assertEqual(self.address("11435").stdout.strip(), "http://localhost:11435")
+        self.assertNotEqual(self.address("1@example.com").returncode, 0)
