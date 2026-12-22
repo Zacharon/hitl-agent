@@ -90,7 +90,8 @@ def run_once(home: Path, scenario: str, answer: str, model: str) -> tuple[str, d
             executed=sum(r["outcome"] == "executed" and r["tool"] in ("send_message", "write_file")
                          for r in receipts),
             observations=env.store.observations(run_id), receipts=receipts,
-            chain=core.cmd_verify_receipts(env).data)
+            chain=core.cmd_verify_receipts(env).data,
+            totals=core.cmd_trace(home, run_id).data["totals"])
         return t.text(), record
     finally:
         env.close()
