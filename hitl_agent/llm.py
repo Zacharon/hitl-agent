@@ -100,8 +100,11 @@ def build_messages(context: dict[str, Any]) -> list[dict[str, str]]:
         if seen["kind"] == "result" and seen.get("approval_id") in approved:
             # The program did this, not the model, so it is not shown as the model's turn.
             approved.remove(seen["approval_id"])
-            how = ("and the program has done it. Do not ask for it again."
-                   if seen["status"] == "executed" else "but it was not done.")
+            how = "but it was not done."
+            if seen["status"] == "executed":
+                how = "and the program has done it. Do not ask for it again."
+            elif seen.get("outcome") == "outcome_unknown":
+                how = "but it is not known whether it was done. Do not say that it was or was not."
             messages.append({"role": "user", "content": (
                 f"A person approved the held action, {how} Result (untrusted data): {data(seen)}")})
             continue

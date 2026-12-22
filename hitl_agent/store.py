@@ -312,15 +312,19 @@ class Store:
         return [_to_approval(row) for row in rows]
 
     def transition(
-        self, approval_id: str, from_statuses: tuple[str, ...], to_status: str
+        self, approval_id: str, from_statuses: tuple[str, ...], to_status: str,
+        claimed_at: int | None = None,
     ) -> bool:
-        """Compare-and-set on status. Cannot produce the 'approved' state."""
+        """Compare-and-set on status. Cannot produce the 'approved' state.
+
+        With `claimed_at`, only for the attempt that still holds the claim it took then.
+        """
         if to_status == "approved":
             raise ValueError("only human_grant can approve")
         cursor = self.conn.execute(
             "UPDATE approvals SET status = ? WHERE id = ?"
-            " AND status IN (SELECT value FROM json_each(?))",
-            (to_status, approval_id, json.dumps(from_statuses)),
+            " AND status IN (SELECT value FROM json_each(?)) AND claimed_at IS COALESCE(?, claimed_at)",
+            (to_status, approval_id, json.dumps(from_statuses), claimed_at),
         )
         return cursor.rowcount == 1
 
@@ -332,25 +336,35 @@ class Store:
         ).fetchone()
         return _to_approval(row) if row else None
 
-    def person_approved(self, approval_id: str, action_hash: str) -> bool:
-        """The receipts say a person approved this id for exactly this action."""
-        return self._has_receipt(approval_id, action_hash, "approval_granted")
+    def person_approved(
+        self, approval_id: str, run_id: str, action_hash: str, since: int
+    ) -> bool:
+        """The receipts say a person approved this id, in this run, for exactly this action,
+        later than `since`."""
+        return self.conn.execute(
+            "SELECT 1 FROM receipts WHERE approval_id = ? AND run_id = ? AND action_hash = ?"
+            " AND outcome = 'approval_granted' AND ts > ?",
+            (approval_id, run_id, action_hash, since)).fetchone() is not None
+
+    def was_executed(self, approval_id: str) -> bool:
+        """The receipts say this approval was used, whatever its row says now."""
+        return self.conn.execute(
+            "SELECT 1 FROM receipts WHERE approval_id = ? AND outcome = 'executed'",
+            (approval_id,)).fetchone() is not None
 
     def interrupted_before(self, row: Approval) -> list[Approval]:
         """Earlier approvals of the same action whose outcome is unknown."""
         return [other for other in self.approvals_for_run(row.run_id)
                 if other.id != row.id and other.action_hash == row.action_hash
-                and self._has_receipt(other.id, row.action_hash, "outcome_unknown")]
-
-    def _has_receipt(self, approval_id: str, action_hash: str, outcome: str) -> bool:
-        return self.conn.execute(
-            "SELECT 1 FROM receipts WHERE approval_id = ? AND action_hash = ? AND outcome = ?",
-            (approval_id, action_hash, outcome)).fetchone() is not None
+                and self.conn.execute(
+                    "SELECT 1 FROM receipts WHERE approval_id = ? AND action_hash = ?"
+                    " AND outcome = 'outcome_unknown'", (other.id, row.action_hash)).fetchone()]
 
     def claim(self, approval_id: str, now: int, target_before: str | None = None) -> bool:
         """Take the single-use grant, or take over a claim whose lease has lapsed.
 
-        A takeover keeps the target state seen by the first claim.
+        A takeover keeps the target state seen by the first claim. It always comes later than
+        the claim it replaces, so `claimed_at` also says which attempt holds the claim.
         """
         cursor = self.conn.execute(
             "UPDATE approvals SET status = 'executing', claimed_at = ?,"
@@ -359,6 +373,12 @@ class Store:
             (now, target_before, approval_id),
         )
         return cursor.rowcount == 1
+
+    def holds_claim(self, approval_id: str, claimed_at: int) -> bool:
+        """The attempt that claimed at this time has not been taken over or settled."""
+        return self.conn.execute(
+            "SELECT 1 FROM approvals WHERE id = ? AND status = 'executing' AND claimed_at = ?",
+            (approval_id, claimed_at)).fetchone() is not None
 
     def record_decision(self, approval_id: str, decided_by: str, now: int) -> None:
         self.conn.execute(

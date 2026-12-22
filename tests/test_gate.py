@@ -407,7 +407,7 @@ class CrashRetryTests(EnvTestCase):
         self.clock.now += CLAIM_LEASE_SECONDS
         self.assertEqual(gate.dispatch(call, self.run_id).status, EXECUTED)
         self.assertEqual(self.env.sandbox.resolve(WRITE_ARGS["path"]).read_bytes(), b"hello\n")
-        leftovers = list(self.env.sandbox.root.rglob("*.tmp"))
+        leftovers = list(self.env.sandbox.root.rglob("*.tmp*"))
         self.assertEqual(leftovers, [])
 
     def test_tool_failure_retires_the_grant(self):

@@ -153,11 +153,13 @@ class LLMPlannerTests(EnvTestCase):
     def test_after_an_approval_the_model_is_told_the_action_is_done(self):
         said_yes = {"kind": "decision", "decision": "approved", "approval_id": "apr-1",
                     "tool": "send_message", "args": SEND_ARGS}
-        for status, expected in (("executed", "the program has done it"),
-                                 ("refused", "it was not done")):
-            with self.subTest(status):
+        for status, outcome, expected in (
+                ("executed", "executed", "the program has done it"),
+                ("refused", "effect_failed", "but it was not done."),
+                ("refused", "outcome_unknown", "not known whether it was done")):
+            with self.subTest(outcome):
                 result = {"kind": "result", "tool": "send_message", "args": SEND_ARGS,
-                          "status": status, "approval_id": "apr-1", "output": {"id": "m1"}}
+                          "status": status, "outcome": outcome, "approval_id": "apr-1", "output": {"id": "m1"}}
                 messages = build_messages({"task": "t", "observations": [said_yes, result]})
                 # One message, and not shown as something the model did.
                 self.assertEqual([m["role"] for m in messages], ["system", "user", "user"])
