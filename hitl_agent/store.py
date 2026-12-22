@@ -16,6 +16,9 @@ from typing import Any, Iterator
 
 from .chain import GENESIS, entry_hash
 
+# A run in one of these states has ended for good.
+FINISHED = ("completed", "stopped")
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
@@ -189,11 +192,18 @@ class Store:
         row = self.conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         return dict(row) if row else None
 
-    def set_run_status(self, run_id: str, status: str, reason: str, now: int) -> None:
-        self.conn.execute(
-            "UPDATE runs SET status = ?, reason = ?, updated_at = ? WHERE id = ?",
-            (status, reason, now, run_id),
+    def set_run_status(self, run_id: str, status: str, reason: str, now: int) -> bool:
+        """Set the status, unless the run has already finished. A finished run stays finished."""
+        cursor = self.conn.execute(
+            "UPDATE runs SET status = ?, reason = ?, updated_at = ? WHERE id = ?"
+            " AND status NOT IN (SELECT value FROM json_each(?))",
+            (status, reason, now, run_id, json.dumps(FINISHED)),
         )
+        return cursor.rowcount == 1
+
+    def run_is_over(self, run_id: str) -> bool:
+        run = self.get_run(run_id)
+        return run is not None and run["status"] in FINISHED
 
     # observations ---------------------------------------------------------
     def add_observation(self, run_id: str, kind: str, body: dict[str, Any], now: int) -> int:
@@ -274,6 +284,12 @@ class Store:
         ).fetchall()
         return [_to_approval(row) for row in rows]
 
+    def approvals_for_run(self, run_id: str) -> list[Approval]:
+        rows = self.conn.execute(
+            "SELECT * FROM approvals WHERE run_id = ? ORDER BY requested_at, id", (run_id,)
+        ).fetchall()
+        return [_to_approval(row) for row in rows]
+
     def transition(
         self, approval_id: str, from_statuses: tuple[str, ...], to_status: str
     ) -> bool:
@@ -311,12 +327,17 @@ class Store:
     def human_grant(
         self, approval_id: str, action_hash: str, decided_by: str, now: int, grant_expires_at: int
     ) -> bool:
-        """Grant a pending approval for exactly the hash the person confirmed."""
+        """Grant a pending approval for exactly the hash the person confirmed.
+
+        Not for a run that has finished: nothing would be left to use the grant.
+        """
         cursor = self.conn.execute(
             "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?,"
             " grant_expires_at = ? WHERE id = ? AND status = 'pending' AND action_hash = ?"
-            " AND expires_at > ?",
-            (now, decided_by, grant_expires_at, approval_id, action_hash, now),
+            " AND expires_at > ? AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = run_id"
+            " AND runs.status IN (SELECT value FROM json_each(?)))",
+            (now, decided_by, grant_expires_at, approval_id, action_hash, now,
+             json.dumps(FINISHED)),
         )
         return cursor.rowcount == 1
 

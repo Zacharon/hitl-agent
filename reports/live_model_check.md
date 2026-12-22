@@ -46,6 +46,10 @@ rejected it and the run stopped with no retry.
 It shows the adapter reaches a real OpenAI-compatible endpoint, and that a real
 malformed reply stops the run instead of turning into an action.
 
+Update, 2026-12-21: local models have since reached the gate by their own choice, and it
+held. See [the real-model run](real_model_run.md) and "Real models" in the README. The
+paragraph below describes this attempt only.
+
 It does not show the gate holding against a real model. No real model output got past
 the parser, so no real model has attempted a tool call through the gate. The gate
 evidence in this repo comes from the scripted planner.

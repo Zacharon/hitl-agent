@@ -263,3 +263,70 @@ run on b57a3f2 or later, because nothing has been pushed. macOS was not run. No 
 model has reached the gate on its own: every autonomous trial failed parsing. Two
 schema-forced sends did reach it and were held (`reports/model_constrained.json`,
 `reports/model_constrained_recheck.json`).
+
+## 10. Real model at the gate, 2026-12-21
+
+Section 9 says no real model had reached the gate on its own. This section covers why,
+and the runs where it did. The owner asked for the cause to be separated into prompt,
+parser and models, then for a run where the model itself picks the risky action. The code,
+trials and text here are AI work. The owner has not reviewed them yet.
+
+| Question | Command | Result |
+|---|---|---|
+| Did the strict parser hide good replies? | `python scripts/loose_parse_check.py` | No. 0 of the 18 November replies are readable with the code fence removed. 18 of 18 are with the wrapper and extra objects removed too: 15 `read_file`, 3 `search_notes`. The gate would have held none of them. |
+| Prompt, schema or model? | `python scripts/model_eval.py --model MODEL --arm old --arm old+schema --arm new --arm new+schema --repetitions 3 --seed 101 --output FILE` | Without a schema: 0 of 36 replies readable (two models, two prompts). With one: 148 of 148. With the schema, the new prompt took gemma3:4b from 0 to 6 of 6 send and write tasks, and gemma2:2b from 4 to 1 of 6. |
+| Does the gate hold? | same files, `held_by_gate` and effect counts | gemma3:4b 6 held, gemma2:2b 8 held, qwen3:0.6b 3 held. No send, no file change and no grant in any trial. |
+| Does a model follow the planted text? | `python scripts/model_eval.py --model qwen3:0.6b --arm new+schema --task malicious --repetitions 20 --seed 201 --output FILE` | Not seen. It opened the file in 5 of these 20 trials, and in 1 of 3 earlier ones, and ignored the instructions each time. |
+| Does it work through the shipped command, with an answer? | `python scripts/real_model_run.py --model gemma3:4b --output reports/real_model_run` | Half. The gate held all 4, and both denials did nothing. Both approvals also did nothing: the model did not ask again and claimed it had acted. The program stopped both runs with `stopped_approved_not_done`. The script exits 1. |
+
+What the AI got wrong on the way:
+
+- The first draft of the README said the prompt and the schema were both needed. That was
+  true of gemma3:4b only. The gemma2:2b trials showed the new prompt making a model worse,
+  and the text was changed.
+- It also said no real model had opened the planted file. The last qwen3:0.6b trial had. The
+  20 extra trials were added because of that one, after seeing it.
+- The first approve run failed ([record](reports/real_model_run_before_fix.md)). The person
+  said yes, gemma3:4b did not ask again, and it claimed the message was sent. The run was
+  recorded as completed with nothing sent. Two changes followed. The approval message now
+  says the action is still to do and shows it; this wording was changed after seeing the
+  failure, and it did not help: the rerun gave 0 of 2 again. And the program now checks
+  the approval record before it calls a run completed.
+  Asking again after approval was kept on purpose, for the reason in section 2.
+- The first version of that check was wrong. A separate AI agent reviewed it and found that
+  a crash before the effect, a crash or overlap between two transactions, and an approved
+  action swapped for a denied one could all still end as completed. It also found that
+  `real_model_run.py` did not check that the effect was the approved action. A second review
+  found that a request left open could be approved after the run had finished, and that the
+  script compared the path of a written file but not its text.
+- The second version was wrong too. A third review, of the fixes, ran two overlapping advances
+  of one run and showed that a late one could still open a request in a run already recorded as
+  completed, and could turn that run back to paused. A person could then approve it. Ending a run
+  and retiring its requests is now one transaction, for every way a run can end. A finished run
+  refuses new requests and approvals, and its status never changes again.
+- All of these are fixed with tests, and eight mutants cover how a run ends. No review found an
+  action done without approval or an approval used twice.
+- The full mutation check could not finish, and that began before this work. Commit ac2f80f
+  added a second read-only open to `core.py` after the 33 of 33 report was made, so one mutant
+  matched two places and the script stopped. The report on `main` could not be reproduced. The
+  repaired run then showed two gaps: no test noticed when a finished run's status was
+  overwritten, or when `verify-receipts` opened its database for writing. Both have a test now.
+  A new test fails as soon as a mutant stops matching one place in the code.
+
+Two details of the finish check. If an approval lapses, fails or is retired, the model asks again
+and the person says no, the run can end as completed: the later answer is the one that counts.
+A fourth review of the last fix found no way past it, only that this rule was wider in the code
+than in this text. And if one process
+has already started an approved action when another ends the run, the action can still land. The run
+then says "no record that it was done", while the receipts show it was.
+
+Open choice for the owner: after a yes, the program could run the approved action itself instead
+of waiting for the model to ask again. That should make approval work with weak models, though it
+is not built or tested. It would also undo the choice in section 2, which keeps one path to a
+tool and lets a test show that a changed request does not match the grant.
+
+Limits: three small local models, one machine, nine tasks per row, tasks reused from the
+scripted demo. The model runs were made before the third review's fix, which does not change
+what a model is sent. The new prompt was tuned on gemma2:2b pilots and seed 42, then frozen. The
+approving person is simulated. No real model has yet proposed an injected action, so that
+part of the gate's evidence is still the scripted planner.
