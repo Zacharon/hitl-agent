@@ -95,7 +95,7 @@ CASES: list[tuple[str, str, list[str]]] = [
         ".test_terminal_control_characters_in_arguments_are_escaped_in_the_prompt",
         "tests.test_trace.TraceTests.test_stored_text_cannot_move_the_cursor",
     ]),
-    ("Receipt edited, deleted or forged", "the chain check fails", [
+    ("Receipt edited, forged or cut from the middle", "the chain check fails", [
         f"{CHAIN}.ChainTests.test_an_edited_receipt_is_detected_at_that_row",
         f"{CHAIN}.ChainTests.test_a_deleted_receipt_is_detected",
         f"{CHAIN}.ChainTests.test_a_forged_receipt_in_front_of_the_chain_is_detected",

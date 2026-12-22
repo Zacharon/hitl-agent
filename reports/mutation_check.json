@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 42,
-  "mutants_killed": 42,
+  "mutants_total": 53,
+  "mutants_killed": 53,
   "survivors": [],
   "results": [
     {
@@ -22,7 +22,7 @@
     {
       "mutant": "approval_is_reusable",
       "killed": true,
-      "caught_by": "tests.test_gate.FailClosedTests.test_undeclared_tool_runs_once_when_a_person_approves"
+      "caught_by": "tests.test_gate.BindingTests.test_replay_is_refused_and_effect_stays_single"
     },
     {
       "mutant": "grant_never_expires",
@@ -213,6 +213,61 @@
       "mutant": "receipt_check_opens_state_for_writing",
       "killed": true,
       "caught_by": "tests.test_provenance.ProvenanceTests.test_checking_receipts_does_not_initialise_an_empty_database"
+    },
+    {
+      "mutant": "approved_action_not_carried_out",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_crash_before_the_effect_is_finished_and_not_just_called_completed"
+    },
+    {
+      "mutant": "lapsed_approval_carried_out",
+      "killed": true,
+      "caught_by": "tests.test_scenarios.FlowTests.test_a_lapsed_grant_that_was_approved_again_and_used_is_completed"
+    },
+    {
+      "mutant": "another_runs_approval_carried_out",
+      "killed": true,
+      "caught_by": "tests.test_safety.CarryOutAttackTests.test_an_approval_for_one_run_does_nothing_in_another"
+    },
+    {
+      "mutant": "person_receipt_not_required",
+      "killed": true,
+      "caught_by": "tests.test_safety.CarryOutAttackTests.test_a_status_set_to_approved_without_a_person_does_not_run"
+    },
+    {
+      "mutant": "changed_file_overwritten_after_crash",
+      "killed": true,
+      "caught_by": "tests.test_crash.CrashTests.test_a_file_changed_by_someone_else_since_is_not_overwritten"
+    },
+    {
+      "mutant": "unknown_outcome_repeated_after_crash",
+      "killed": true,
+      "caught_by": "tests.test_crash.CrashTests.test_a_waiting_run_keeps_saying_the_outcome_is_unknown"
+    },
+    {
+      "mutant": "permanent_model_error_retried",
+      "killed": true,
+      "caught_by": "tests.test_llm.LLMPlannerTests.test_a_permanent_http_error_stops_with_no_retry"
+    },
+    {
+      "mutant": "transient_model_error_not_retried",
+      "killed": true,
+      "caught_by": "tests.test_llm.LLMPlannerTests.test_a_refused_connection_and_a_timeout_are_tried_again"
+    },
+    {
+      "mutant": "one_retry_too_many",
+      "killed": true,
+      "caught_by": "tests.test_llm.LLMPlannerTests.test_retries_are_bounded_and_the_failed_call_is_kept"
+    },
+    {
+      "mutant": "trace_puts_results_before_their_receipts",
+      "killed": true,
+      "caught_by": "tests.test_trace.TraceTests.test_a_database_from_before_the_trace_still_opens_and_reads"
+    },
+    {
+      "mutant": "trace_opens_state_for_writing",
+      "killed": true,
+      "caught_by": "tests.test_trace.TraceTests.test_a_database_from_before_the_trace_still_opens_and_reads"
     }
   ]
 }
