@@ -95,4 +95,6 @@ Every request, reply and receipt: [before](approval_eval_before.json), [after](a
 [after, denied](approval_eval_after_deny.json). The shipped command was also run
 [twice each way](real_model_run_after.md), on a message and on a file: 2 of 2 approved actions were done
 once, and nothing was done after 2 denials. An earlier try at that run is not counted, because the
-model server was shut down part of the way through.
+model server was shut down part of the way through. In the run that counts, the first model call timed
+out after 10 minutes while the server loaded the model. The retry then worked, and both tries are in
+the [raw record](real_model_run_after.json).
