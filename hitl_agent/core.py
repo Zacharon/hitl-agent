@@ -10,9 +10,10 @@ import os
 import secrets
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .canonical import confirmation_code, display_action
 from .chain import verify_chain

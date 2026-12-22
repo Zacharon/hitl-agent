@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import model_eval  # noqa: E402
 import ollama_local  # noqa: E402
+
 from hitl_agent.planner import PlannerError  # noqa: E402
 
 CONTEXT = {"task": "t", "memory_untrusted": [], "observations": []}

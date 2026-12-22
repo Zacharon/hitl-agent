@@ -5,10 +5,17 @@ import threading
 from dataclasses import replace
 from unittest import mock
 
-from hitl_agent import core, gate as gate_module
+from hitl_agent import core
+from hitl_agent import gate as gate_module
 from hitl_agent.actions import ToolCall, parse_action
 from hitl_agent.gate import (
-    CLAIM_LEASE_SECONDS, EXECUTED, GRANT_TTL_SECONDS, HELD, IN_PROGRESS, PENDING_TTL_SECONDS, REFUSED,
+    CLAIM_LEASE_SECONDS,
+    EXECUTED,
+    GRANT_TTL_SECONDS,
+    HELD,
+    IN_PROGRESS,
+    PENDING_TTL_SECONDS,
+    REFUSED,
 )
 from hitl_agent.store import Store
 from hitl_agent.tools import EffectClass, ToolSpec, default_registry

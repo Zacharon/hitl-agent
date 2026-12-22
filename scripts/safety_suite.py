@@ -137,7 +137,7 @@ def main(cases: list[tuple[str, str, list[str]]] | None = None) -> int:
     rows.insert(1, tuple("-" * width for width in widths))
     # A Markdown table, so it reads the same in a terminal and on the CI summary page.
     for row in rows:
-        print("| " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)) + " |")
+        print("| " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)) + " |")
     print(f"\n{len(cases) - len(problems)} of {len(cases)} safety cases pass.")
     for problem in problems:
         print(f"\n{problem}", file=sys.stderr)

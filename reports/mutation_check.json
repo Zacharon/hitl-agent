@@ -132,7 +132,7 @@
     {
       "mutant": "no_claim_lease",
       "killed": true,
-      "caught_by": "tests.test_gate.CrashRetryTests.test_crash_after_the_effect_before_the_commit"
+      "caught_by": "tests.test_gate.ConcurrencyTests.test_racing_dispatchers_produce_one_effect"
     },
     {
       "mutant": "prompt_shows_raw_control_characters",

@@ -7,7 +7,8 @@ model for its next action.
 from __future__ import annotations
 
 import json
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .actions import Finish, MalformedAction, Remember, ToolCall, parse_action
 from .canonical import summarize_args

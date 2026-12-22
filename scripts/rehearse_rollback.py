@@ -1,14 +1,14 @@
 """Rehearse the compatibility rollback on disposable state before saving a launcher."""
 import argparse
-from hashlib import sha256
-from io import BytesIO
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import zipfile
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "c5ce8c4a31142c041993a750742c4defb8f2c9bf"

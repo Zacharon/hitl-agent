@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from .chain import GENESIS, entry_hash
 
@@ -158,7 +159,7 @@ class Store:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
     @classmethod
-    def read_only(cls, path: Path) -> "Store":
+    def read_only(cls, path: Path) -> Store:
         """Open existing state for reading. Creates no schema and writes nothing."""
         store = cls.__new__(cls)
         store.path = path

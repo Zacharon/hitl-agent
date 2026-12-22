@@ -11,13 +11,14 @@ passes. This is a local demo boundary, not authentication.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from .canonical import action_hash, confirmation_code, display_action, summarize_args
 from .gate import GRANT_TTL_SECONDS
-from .store import Approval, Store
 from .provenance import approval_provenance
+from .store import Approval, Store
 
 GRANTED_BY = "tty-confirmed (unauthenticated)"
 DENIED_BY = "cli (unauthenticated)"

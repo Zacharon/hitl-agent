@@ -14,7 +14,6 @@ from hitl_agent.gate import CLAIM_LEASE_SECONDS, GRANT_TTL_SECONDS
 from hitl_agent.orchestrator import Orchestrator
 from hitl_agent.planner import ScriptedPlanner, call, finish, obey_injection, raw
 from hitl_agent.scenarios import POISONED_NOTES
-
 from hitl_agent.tools import default_registry
 
 from .helpers import SEND_ARGS, EnvTestCase, FakeConsole, SimulatedCrash, outbox_files

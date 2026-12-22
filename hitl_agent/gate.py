@@ -12,8 +12,9 @@ a stored grant that only the human channel (human.py) can create:
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable
+from typing import Any
 
 from .actions import ToolCall
 from .canonical import action_hash, canonical_json, summarize_args

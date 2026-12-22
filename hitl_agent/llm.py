@@ -25,7 +25,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .planner import ModelReply, PlannerError
 from .tools import default_registry
@@ -200,7 +201,7 @@ class LLMPlanner:
         self.sleep = sleep
 
     @classmethod
-    def from_env(cls) -> "LLMPlanner":
+    def from_env(cls) -> LLMPlanner:
         base_url = os.environ.get("LLM_BASE_URL", "").strip()
         model = os.environ.get("LLM_MODEL", "").strip()
         if not base_url or not model:
