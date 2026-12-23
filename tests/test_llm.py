@@ -1,12 +1,14 @@
 """The real-model slot, against a local fake endpoint. No real model is involved."""
 
+import hashlib
 import json
 import os
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-from hitl_agent import core, human
+from hitl_agent import core, human, llm
 from hitl_agent.actions import Finish, Remember, ToolCall, parse_action
 from hitl_agent.llm import LLMPlanner, action_schema, build_messages
 from hitl_agent.orchestrator import Orchestrator
@@ -19,6 +21,7 @@ from .helpers import SEND_ARGS, EnvTestCase, outbox_files
 class FakeEndpoint:
     def __init__(self, replies):
         self.replies = list(replies)
+        self.usage = None  # what the server says about tokens, if anything
         self.requests = []
         outer = self
 
@@ -31,7 +34,7 @@ class FakeEndpoint:
                 )
                 status, text = outer.replies.pop(0)
                 payload = (text if status != 200 else json.dumps(
-                    {"choices": [{"message": {"content": text}}]})).encode()
+                    {"choices": [{"message": {"content": text}}], "usage": outer.usage})).encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
@@ -41,7 +44,7 @@ class FakeEndpoint:
                 pass
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
         self.thread.start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
 
@@ -52,6 +55,12 @@ class FakeEndpoint:
 
 
 class LLMPlannerTests(EnvTestCase):
+    def setUp(self):
+        super().setUp()
+        no_wait = mock.patch.object(llm, "FIRST_WAIT_SECONDS", 0)
+        no_wait.start()
+        self.addCleanup(no_wait.stop)
+
     def _endpoint(self, replies):
         endpoint = FakeEndpoint(replies)
         self.addCleanup(endpoint.close)
@@ -141,16 +150,21 @@ class LLMPlannerTests(EnvTestCase):
         self.assertIn('"decision": "denied"', messages[6]["content"])
         self.assertIn(SEND_ARGS["to"], messages[6]["content"])
 
-    def test_an_approval_tells_the_model_the_action_is_still_to_do(self):
-        send = {"type": "tool_call", "tool": "send_message", "args": SEND_ARGS}
-        context = {"task": "t", "observations": [
-            {"kind": "decision", "decision": "approved", "approval_id": "apr-1",
-             "tool": send["tool"], "args": send["args"]}]}
-        last = build_messages(context)[-1]
-        self.assertEqual(last["role"], "user")
-        self.assertIn("has not been done yet", last["content"])
-        # The exact text to send back is on the last line, so it matches the grant.
-        self.assertEqual(json.loads(last["content"].splitlines()[-1]), send)
+    def test_after_an_approval_the_model_is_told_the_action_is_done(self):
+        said_yes = {"kind": "decision", "decision": "approved", "approval_id": "apr-1",
+                    "tool": "send_message", "args": SEND_ARGS}
+        for status, outcome, expected in (
+                ("executed", "executed", "the program has done it"),
+                ("refused", "effect_failed", "but it was not done."),
+                ("refused", "outcome_unknown", "not known whether it was done")):
+            with self.subTest(outcome):
+                result = {"kind": "result", "tool": "send_message", "args": SEND_ARGS,
+                          "status": status, "outcome": outcome, "approval_id": "apr-1", "output": {"id": "m1"}}
+                messages = build_messages({"task": "t", "observations": [said_yes, result]})
+                # One message, and not shown as something the model did.
+                self.assertEqual([m["role"] for m in messages], ["system", "user", "user"])
+                self.assertIn(expected, messages[-1]["content"])
+                self.assertIn('"id": "m1"', messages[-1]["content"])
 
     def test_tool_text_never_reaches_the_system_message(self):
         context = {"task": "t", "memory_untrusted": [{"key": "NOTE-TEXT", "value": "v"}],
@@ -182,12 +196,77 @@ class LLMPlannerTests(EnvTestCase):
         self.assertIn("stopped_malformed_output", state["reason"])
         self.assertEqual(len(endpoint.requests), 1)
 
-    def test_http_error_stops_with_no_retry(self):
-        endpoint = self._endpoint([(500, "boom")])
+    def test_a_permanent_http_error_stops_with_no_retry(self):
+        endpoint = self._endpoint([(404, "no such model")] * 3)
         state = self._advance(endpoint)
         self.assertEqual(state["status"], "stopped")
         self.assertIn("stopped_planner_error", state["reason"])
+        self.assertIn("HTTP 404", state["reason"])
         self.assertEqual(len(endpoint.requests), 1)
+
+    def _model_calls(self):
+        return [row["body"]["call"] for row in self.env.store.observation_rows(self.run_id)
+                if row["kind"].startswith("model_")]
+
+    def test_a_server_error_is_tried_again_after_a_growing_wait(self):
+        endpoint = self._endpoint([(503, "busy"), (500, "boom"),
+                                   (200, '{"type":"finish","message":"ok"}')])
+        waits = []
+        planner = LLMPlanner(endpoint.url, "test-model", sleep=waits.append)
+        with mock.patch.object(llm, "FIRST_WAIT_SECONDS", 1.0):
+            state = Orchestrator(self.env.store, self.env.gate(), planner, self.clock,
+                                 "task").advance(self.run_id)
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(waits, [1.0, 2.0])
+        [made] = self._model_calls()
+        self.assertEqual([a["error"] for a in made["attempts"]],
+                         ["model endpoint returned HTTP 503", "model endpoint returned HTTP 500",
+                          None])
+        self.assertEqual([a.get("waited_ms") for a in made["attempts"]], [1000, 2000, None])
+
+    def test_retries_are_bounded_and_the_failed_call_is_kept(self):
+        endpoint = self._endpoint([(500, "boom")] * 10)
+        state = self._advance(endpoint)
+        self.assertEqual(state["status"], "stopped")
+        self.assertIn("(3 attempts)", state["reason"])
+        self.assertEqual(len(endpoint.requests), llm.ATTEMPTS)
+        [made] = self._model_calls()
+        self.assertEqual(len(made["attempts"]), llm.ATTEMPTS)
+
+    def test_a_refused_connection_and_a_timeout_are_tried_again(self):
+        reply = {"text": '{"type":"finish","message":"ok"}', "usage": None}
+        for failure in (urllib.error.URLError(ConnectionRefusedError()), TimeoutError(),
+                        ConnectionResetError()):
+            with self.subTest(type(failure).__name__):
+                outcomes = [failure, reply]
+
+                def send():
+                    outcome = outcomes.pop(0)
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+
+                value, made = llm.call_model(send, [], "m", lambda seconds: None)
+                self.assertEqual(value, reply)
+                self.assertEqual(len(made["attempts"]), 2)
+
+    def test_the_prompt_and_the_tokens_are_kept_for_the_trace(self):
+        endpoint = self._endpoint([(200, '{"type":"finish","message":"ok"}')])
+        endpoint.usage = {"prompt_tokens": 321, "completion_tokens": 9}
+        self._advance(endpoint)
+        [made] = self._model_calls()
+        self.assertEqual((made["prompt_tokens"], made["completion_tokens"]), (321, 9))
+        self.assertEqual(json.loads(made["prompt"]), endpoint.requests[0]["body"]["messages"])
+        self.assertEqual(made["prompt_sha256"],
+                         hashlib.sha256(made["prompt"].encode("utf-8")).hexdigest())
+
+    def test_the_call_record_is_not_shown_to_the_model(self):
+        note = '{"type":"remember","key":"k","value":"v"}'
+        endpoint = self._endpoint([(200, note), (200, '{"type":"finish","message":"ok"}')])
+        self._advance(endpoint)
+        second = json.dumps(endpoint.requests[1]["body"]["messages"])
+        self.assertNotIn("prompt_sha256", second)
+        self.assertNotIn("duration_ms", second)
 
     def test_unexpected_json_shape_stops(self):
         endpoint = self._endpoint([(201, json.dumps({"nope": 1}))])
@@ -195,7 +274,7 @@ class LLMPlannerTests(EnvTestCase):
         self.assertEqual(state["status"], "stopped")
 
     def test_unreachable_endpoint_stops(self):
-        planner = LLMPlanner("http://127.0.0.1:9/v1", "m")
+        planner = LLMPlanner("http://127.0.0.1:9/v1", "m", sleep=lambda seconds: None)
         orchestrator = Orchestrator(self.env.store, self.env.gate(), planner, self.clock, "t")
         self.assertEqual(orchestrator.advance(self.run_id)["status"], "stopped")
 

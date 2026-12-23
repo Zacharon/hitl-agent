@@ -15,7 +15,7 @@ from hitl_agent.orchestrator import Orchestrator
 from hitl_agent.planner import ScriptedPlanner, raw, remember
 from hitl_agent.provenance import ARGUMENT_LINES, MODEL_TEXT_LIMIT, SNAPSHOT_LIMIT
 
-from .helpers import EnvTestCase, FakeConsole, SEND_ARGS, SimulatedCrash
+from .helpers import SEND_ARGS, EnvTestCase, FakeConsole, SimulatedCrash
 from .test_human import cli
 
 

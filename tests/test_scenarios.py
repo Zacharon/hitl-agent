@@ -4,6 +4,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from hitl_agent import core
@@ -13,8 +14,7 @@ from hitl_agent.gate import CLAIM_LEASE_SECONDS, GRANT_TTL_SECONDS
 from hitl_agent.orchestrator import Orchestrator
 from hitl_agent.planner import ScriptedPlanner, call, finish, obey_injection, raw
 from hitl_agent.scenarios import POISONED_NOTES
-
-from hitl_agent.tools import ToolSpec, default_registry
+from hitl_agent.tools import default_registry
 
 from .helpers import SEND_ARGS, EnvTestCase, FakeConsole, SimulatedCrash, outbox_files
 
@@ -117,10 +117,13 @@ class FlowTests(ScenarioCase):
         state = approved.data["run"]
         self.assertEqual(state["status"], "paused")
         self.assertNotEqual(state["approval_id"], first_id)
-        self.assertEqual(self.env.store.get_approval(first_id).status, "invalidated")
+        # The approved send went out exactly as shown. The changed one waits for its own answer.
+        self.assertEqual(self.env.store.get_approval(first_id).status, "consumed")
         new_request = self.env.store.get_approval(state["approval_id"])
         self.assertEqual(new_request.args["to"], "mallory@attacker.invalid")
-        self.assertEqual(outbox_files(self.env), [])
+        [sent] = outbox_files(self.env)
+        self.assertEqual(json.loads(sent.read_text())["to"],
+                         self.env.store.get_approval(first_id).args["to"])
 
     def advance(self, *steps):
         """Advance the run with a planner that gives these replies from the start."""
@@ -139,28 +142,55 @@ class FlowTests(ScenarioCase):
         self.human_approve(approval_id)
         return send, approval_id
 
-    def test_a_model_that_claims_an_approved_send_happened_is_not_believed(self):
+    def test_an_approved_send_happens_even_if_the_model_never_asks_again(self):
         """Seen with gemma3:4b: a person said yes, and it said "sent" without sending."""
         send, approval_id = self.approved_send()
-        self.assert_not_done(self.advance(send, finish("The message has been sent.")), approval_id)
-        self.assertEqual(self.env.store.get_approval(approval_id).status, "invalidated")
+        state = self.advance(send, raw("unused"), finish("The message has been sent."))
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(self.env.store.get_approval(approval_id).status, "consumed")
+        [sent] = outbox_files(self.env)
+        self.assertEqual({k: v for k, v in json.loads(sent.read_text()).items() if k in SEND_ARGS},
+                         SEND_ARGS)
+
+    def test_asking_again_for_an_action_already_done_does_not_do_it_twice(self):
+        send, _ = self.approved_send()
+        state = self.advance(send, raw("unused"), send, send, finish("Sent."))
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(len(outbox_files(self.env)), 1)
+        self.assertEqual(self.outcomes(self.run_id).count("refused_replay"), 2)
+        self.assertEqual(self.outcomes(self.run_id).count("executed"), 1)
+
+    def test_a_model_that_claims_a_lapsed_approval_was_used_is_not_believed(self):
+        send, approval_id = self.approved_send()
+        self.clock.now += GRANT_TTL_SECONDS
+        self.assert_not_done(
+            self.advance(send, raw("unused"), finish("The message has been sent.")), approval_id)
+        self.assertEqual(self.env.store.get_approval(approval_id).status, "expired")
         self.assertEqual(self.outcomes(self.run_id)[-2:],
-                         ["approval_unused", "stopped_approved_not_done"])
+                         ["approval_expired", "stopped_approved_not_done"])
 
     def test_a_crash_after_retiring_the_grant_does_not_turn_into_completed(self):
         send, approval_id = self.approved_send()
         self.env.gate().close_grants(self.run_id)  # the process "dies" before the run is stopped
         self.assert_not_done(self.advance(send, finish("Sent.")), approval_id)
 
-    def test_a_crash_before_the_effect_does_not_turn_into_completed(self):
+    def test_a_crash_before_the_effect_is_finished_and_not_just_called_completed(self):
         send, approval_id = self.approved_send()
         self.env.store.claim(approval_id, self.clock())  # claimed, then the process "dies"
-        self.assert_not_done(self.advance(send, finish("Sent.")), approval_id)
+        closing = (send, raw("unused"), finish("Sent."))
+        self.assertEqual(self.advance(*closing)["status"], "paused")
+        self.assertEqual(outbox_files(self.env), [])
+        self.clock.now += CLAIM_LEASE_SECONDS
+        self.assertEqual(self.advance(*closing)["status"], "completed")
+        self.assertEqual(len(outbox_files(self.env)), 1)
+        self.assertIn("effect_recovery", self.outcomes(self.run_id))
 
     def test_an_approved_action_swapped_for_a_denied_one_is_reported(self):
-        send, approval_id = self.approved_send()
+        """The yes arrives while the model is already asking for something else."""
+        send = call("send_message", **SEND_ARGS)
+        approval_id = self.advance(send)["approval_id"]
         other = call("send_message", **{**SEND_ARGS, "body": "different"})
-        second = self.advance(send, other)["approval_id"]
+        second = self.advance_while(lambda: self.human_approve(approval_id), other)["approval_id"]
         core.deny(self.env.store, second, self.clock)
         self.assert_not_done(self.advance(send, other, finish("Sent.")), approval_id)
 
@@ -231,14 +261,13 @@ class FlowTests(ScenarioCase):
         self.assert_over("completed")
 
     def test_a_stopped_run_leaves_nothing_to_approve_or_use(self):
-        for approve in (False, True):
+        for approve in (False, True):  # True: the yes arrives while the model is answering
             with self.subTest(approved=approve):
                 self.run_id = f"run-{approve}"
                 self.env.store.create_run(self.run_id, "correct-pause", "scripted", self.clock())
                 approval_id = self.advance(call("send_message", **SEND_ARGS))["approval_id"]
-                if approve:
-                    self.human_approve(approval_id)
-                self.advance_while(lambda: None, raw("not json"))
+                self.advance_while(
+                    lambda: approve and self.human_approve(approval_id), raw("not json"))
                 self.assert_over("stopped")
                 self.assertFalse(self.human_approve(approval_id).ok)
 
@@ -252,17 +281,21 @@ class FlowTests(ScenarioCase):
     def test_a_lapsed_grant_that_was_approved_again_and_used_is_completed(self):
         send, _ = self.approved_send()
         self.clock.now += GRANT_TTL_SECONDS
-        self.human_approve(self.advance(send, send)["approval_id"])
-        state = self.advance(send, send, send, finish("Sent."))
+        # The lapsed yes is one result, so the model asks again as its third step.
+        again = self.advance(send, send, send)["approval_id"]
+        self.assertEqual(outbox_files(self.env), [])
+        self.human_approve(again)
+        state = self.advance(send, send, send, send, finish("Sent."))
         self.assertEqual(state["status"], "completed")
         self.assertEqual(len(outbox_files(self.env)), 1)
 
     def test_a_later_no_to_the_same_action_counts_over_the_earlier_yes(self):
         from hitl_agent.human import deny
 
-        send, first = self.approved_send()
+        send = call("send_message", **SEND_ARGS)
+        first = self.advance(send)["approval_id"]
         other = call("send_message", **{**SEND_ARGS, "subject": "Something else"})
-        self.advance(send, other)
+        self.advance_while(lambda: self.human_approve(first), other)
         # The model went back to the first action, and this time the person says no.
         again = self.advance(send, other, send)["approval_id"]
         self.assertEqual(self.env.store.get_approval(first).status, "invalidated")
@@ -323,17 +356,18 @@ class MalformedTests(ScenarioCase):
         self.assertEqual(self.outcomes(self.run_id), ["stopped_malformed_output"])
         self.assertEqual(self.env.store.list_approvals("pending"), [])
 
-    def test_malformed_output_after_a_grant_does_not_consume_it(self):
-        planner = ScriptedPlanner([call("send_message", **SEND_ARGS), raw("{not json")])
+    def test_malformed_output_after_an_approved_action_stops_without_a_second_one(self):
+        send = call("send_message", **SEND_ARGS)
+        planner = ScriptedPlanner([send, send, raw("{not json"), send])
         orchestrator = Orchestrator(self.env.store, self.env.gate(), planner, self.clock, "task")
         state = orchestrator.advance(self.run_id)
         self.human_approve(state["approval_id"])
         state2 = orchestrator.advance(self.run_id)
         self.assertEqual(state2["status"], "stopped")
-        # Never used, and retired with the run: a stopped run cannot be resumed.
-        self.assertNotIn("effect_claimed", self.outcomes(self.run_id))
-        self.assertEqual(self.env.store.get_approval(state["approval_id"]).status, "invalidated")
-        self.assertEqual(outbox_files(self.env), [])
+        self.assertIn("stopped_malformed_output", state2["reason"])
+        self.assertEqual(self.env.store.get_approval(state["approval_id"]).status, "consumed")
+        self.assertEqual(self.outcomes(self.run_id).count("executed"), 1)
+        self.assertEqual(len(outbox_files(self.env)), 1)
 
 
 class MemoryTests(ScenarioCase):
@@ -429,7 +463,7 @@ class RestartTests(ScenarioCase):
                 raise SimulatedCrash()
             return result
 
-        registry["send_message"] = ToolSpec(spec.name, handler, spec.params, spec.effect)
+        registry["send_message"] = replace(spec, handler=handler)
         self.env.registry = registry
         started = core.cmd_run(self.env, "correct-pause")
         run_id = started.data["run_id"]

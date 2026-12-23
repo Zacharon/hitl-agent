@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import real_model_run  # noqa: E402
 
-from hitl_agent import core  # noqa: E402
+from hitl_agent import core, human  # noqa: E402
 from hitl_agent.planner import ScriptedPlanner, finish  # noqa: E402
 from hitl_agent.scenarios import SCENARIOS  # noqa: E402
 
@@ -53,10 +53,9 @@ class RealModelRunTests(unittest.TestCase):
         self.assertEqual(len(report["problems"]), 4)
 
     def test_an_approved_action_that_never_runs_is_a_failure(self):
-        def asks_then_claims(scenario):
-            return ScriptedPlanner([*SCENARIOS[scenario].build()[:-2], finish("Done.")])
-
-        code, _, report, _ = self.run_with(asks_then_claims)
+        # A yes that lapses at once: the model still claims the work was done.
+        with mock.patch.object(human, "GRANT_TTL_SECONDS", 0):
+            code, _, report, _ = self.run_with(lambda s: ScriptedPlanner(SCENARIOS[s].build()))
         self.assertEqual(code, 1)
         self.assertEqual(report["problems"],
                          ["correct-pause/approve: expected 1 effect after the decision, got 0",

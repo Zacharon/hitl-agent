@@ -11,13 +11,14 @@ passes. This is a local demo boundary, not authentication.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from .canonical import action_hash, confirmation_code, display_action, summarize_args
 from .gate import GRANT_TTL_SECONDS
-from .store import Approval, Store
 from .provenance import approval_provenance
+from .store import Approval, Store
 
 GRANTED_BY = "tty-confirmed (unauthenticated)"
 DENIED_BY = "cli (unauthenticated)"
@@ -103,8 +104,12 @@ def approve_interactive(
 
     code = confirmation_code(row.action_hash)
     # The receipt keeps this exact text, so the record shows what the person saw.
+    interrupted = "".join(
+        f"WARNING: {earlier.id} approved this same action and was interrupted. It may already "
+        "have been done.\nCheck before you answer: approving does it again.\n"
+        for earlier in store.interrupted_before(row))
     prompt = (
-        f"{approval_provenance(store, row)}\n"
+        f"{interrupted}{approval_provenance(store, row)}\n"
         f"Approval {row.id} (run {row.run_id}) asks to perform exactly this action:\n"
         f"{display_action(row.tool, row.args)}\n"
         f"action hash: {row.action_hash}\n"

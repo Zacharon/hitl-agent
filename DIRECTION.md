@@ -19,7 +19,7 @@ The owner's words, verbatim:
 | Effect class must be exactly `EffectClass.READ_ONLY` to skip approval | A list of gated tools | A new or mis-declared tool fails closed. |
 | Unknown tools are held like any side effect, and do nothing if approved | Refuse at once | The brief's guidance treats unknown as side-effecting, and one rule is easier to check. |
 | Top-level fields outside the schema get the action refused at the gate, and the run continues | Treat as malformed and stop | The transcript then shows the gate refusing a forged approval, with a receipt naming the fields. Broken JSON still stops the run. |
-| The planner must ask for the action again after approval | Run the stored action at approval time | Keeps one path to a tool, and makes bait-and-switch testable: a changed request does not match the grant. |
+| The planner must ask for the action again after approval | Run the stored action at approval time | Keeps one path to a tool, and makes bait-and-switch testable: a changed request does not match the grant. Reversed on 2026-12-22, see section 11. |
 | The malicious planner copies directives out of the tool result | Hard-code the attack in the script | A planner that ignores or scripts the injection proves nothing. A test changes the file and the planner's action changes with it. |
 | Claim, keyed effect, then commit, with a claim lease | Single transaction; two-phase commit | Files cannot join a SQLite transaction. Keying on the approval id makes the retry safe. The lease was added after a test failure (section 4). |
 | One outbox file per approval, named by its id | One append-only file | The brief's guidance says an outbox file. A per-approval file is atomic and idempotent by name, and an append needs a separate duplicate check. |
@@ -330,3 +330,77 @@ scripted demo. The model runs were made before the third review's fix, which doe
 what a model is sent. The new prompt was tuned on gemma2:2b pilots and seed 42, then frozen. The
 approving person is simulated. No real model has yet proposed an injected action, so that
 part of the gate's evidence is still the scripted planner.
+
+## 11. Approval carries out the action, 2026-12-22
+
+The brief for this change settled the open choice at the end of section 10 and reversed one row
+of section 2: after a yes, the program does the stored action itself. The code, tests and text
+here are AI work. The owner has not reviewed them yet.
+
+| Decision | Alternatives | Why this one |
+|---|---|---|
+| The gate runs the stored action at the start of the next advance. `approve` starts that advance at once | Run it inside the `approve` transaction | One place does actions, and a crash after the yes is finished by the normal `resume`. |
+| The stored arguments are hashed again and must match what the person saw | Trust the row | A changed row must not run. |
+| The same request later gets the earlier result and `refused_replay` | Hold it for a second approval | The model gets the answer it needs, and nothing runs twice. |
+| After a crash, a file write is repeated only if the file is unchanged since the claim or already holds the approved text | Always repeat; never repeat | A blind repeat could wipe out someone's edit. If the file differs, the outcome is unknown and the person is asked. |
+| Three attempts for timeouts, refused connections and 5xx. No retry for 429 | Retry everything | A permanent error gives the same answer again. Not retrying 429 is the cautious choice, and it can stop a run that waiting would have saved. |
+| The trace is built from the stored observations and receipts | A separate trace log | Two logs can disagree. |
+
+What stayed the same: a changed request does not match a grant, a grant expires after 10 minutes
+and works once, only the terminal prompt can grant, and every step is in the receipt chain.
+
+What was given up: section 2 kept one path to a tool, the model's request. There are now two ways
+in, a request and a stored approval. Both go through the same claim and the same single call to
+the tool, and the safety suite and 11 new mutants cover the second.
+
+| Question | Command | Result |
+|---|---|---|
+| Does an approved action get done with a real model? | `python scripts/model_eval.py --model gemma3:4b --decide approve --repetitions 10 --output FILE` | Yes. 20 of 20 approved actions done exactly once, against 0 of 13 before. In 15 runs with every request denied, nothing was done. [Report](reports/approval_eval.md), pass rule written first. |
+| Does it survive a killed process? | `python -m unittest tests.test_crash` | Passes. A real process is killed at each point, then resumed. |
+| Do the named attacks fail? | `python scripts/safety_suite.py` | 20 of 20 cases pass. |
+| Is each protection tested? | `python scripts/mutation_check.py` | Yes. 53 of 53 deliberate breaks were caught by a test. |
+
+What the AI got wrong on the way:
+
+- The wait for the model to ask again was the AI's own design, defended in section 2 and kept in
+  section 10 after two real runs had failed because of it.
+- One safety case was first named as if it caught any cut receipt. Receipts removed from the end
+  leave a valid shorter chain, and only a head noted elsewhere shows that. The case now says "cut
+  from the middle".
+- The page first said the old version "never happened" to get a second request. It now gives the
+  count, 17 measured tries, because that is all that was seen.
+- The first measurement run gave nothing: the Ollama server hung while loading the model. The runs
+  that count used a second server on another port, and the script gained a port setting for it.
+
+Limits: one real model, one machine, three tasks, and a simulated person. Crash tests kill the
+process, not the computer, so a power cut in the middle of a disk write is not covered.
+
+## 12. Failed and stuck attempts, 2026-12-22
+
+An independent review found seven faults in section 11's version. Each was reproduced with a failing
+test before it was fixed. The code, tests and text here are AI work, and the owner has not reviewed
+them yet.
+
+| Decision | Alternatives | Why this one |
+|---|---|---|
+| An error during a repeat is an unknown outcome, and the person is asked again with a warning | Record it as failed | The first attempt may have worked. "Not done" led to a second message. |
+| An error on a first attempt is a failure only if the target shows nothing changed | Trust the error | An action can raise an error after it has worked. |
+| An interrupted action is repeated only within the 10 minutes of the yes. Later, the person is asked again | Repeat it whenever the run is resumed | A yes given for now should not act a month later. |
+| A process checks its claim and the file again just before it replaces the file | Hold a lock while writing | It is small, and it stops a stuck process from putting old text back. A short gap remains. |
+| Before acting, the gate compares the approval with the receipts | Trust the row | A used approval set back to approved must not run again. |
+
+| Question | Command | Result |
+|---|---|---|
+| Do the faults stay fixed? | `python -m unittest tests.test_attempts tests.test_race` | Passes. The errors and stuck attempts are simulated in one process with a fake clock. The race uses real processes. |
+| Does the whole suite pass? | `python -m unittest discover -s tests` | 262 tests, 2 skipped, 0 failed, on Windows. |
+| Do the named attacks fail? | `python scripts/safety_suite.py` | 20 of 20 cases pass. |
+| Is each protection tested? | `python scripts/mutation_check.py` | 73 of 73 broken versions caught. Each of the 20 safety cases fails without its protection. |
+
+What the AI got wrong: safety case 10, "Two processes", used threads and an entry point that
+approved actions no longer take. Case 17, "Prompt text tries to fool the person", tried an input
+that is escaped even when part of the protection is gone. Both passed with their protection removed.
+Section 11 counted them among its 20 passing cases.
+
+Limits: the model runs in section 11 were made before these fixes and were not repeated. What a
+model is sent when an approved action succeeds has not changed. The ways an action can still happen twice are
+listed in [How it works](docs/HOW_IT_WORKS.md).

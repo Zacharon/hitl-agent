@@ -5,6 +5,16 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff==0.17.8
+      - run: ruff check .
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -18,8 +28,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -t .
+      - name: Safety suite (every named case must pass)
+        shell: bash  # this shell sets pipefail, so a failed case still fails the step
+        run: python scripts/safety_suite.py | tee -a "$GITHUB_STEP_SUMMARY"
       - run: python demo.py
       - name: Committed transcripts match a fresh demo run
         run: git diff --exit-code transcripts/
-      - name: README numbers match the code
+      - name: Published numbers match the code
         run: python scripts/numbers.py --check

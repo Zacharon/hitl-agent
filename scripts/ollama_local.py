@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-BASE_URL = "http://localhost:11434"
+# Only the port can be changed: the host is always this machine.
+BASE_URL = f"http://localhost:{int(os.environ.get('OLLAMA_LOCAL_PORT', '11434'))}"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -42,6 +44,24 @@ def metadata(model: str) -> dict[str, Any]:
     return {"model": entry, "ollama_version": request_json("/api/version")["version"]}
 
 
+RECORD_LISTS = ("models", "runs", "records")
+
+
+def report_text(value: Any, pad: str = "", spread: bool = False) -> str:
+    """One ordinary JSON document: each header field and each record on its own line."""
+    if isinstance(value, dict) and (not pad or any(key in RECORD_LISTS for key in value)):
+        ends = "{}"
+        items = [f"{json.dumps(key)}: {report_text(item, pad + ' ', key in RECORD_LISTS)}"
+                 for key, item in value.items()]
+    elif isinstance(value, list) and spread:
+        ends = "[]"
+        items = [report_text(item, pad + " ") for item in value]
+    else:
+        return json.dumps(value, ensure_ascii=True)
+    lines = ",\n".join(f"{pad} {item}" for item in items)
+    return f"{ends[0]}\n{lines}\n{pad}{ends[1]}" if items else ends
+
+
 def write_report(path: Path, record: dict[str, Any]) -> None:
     """Write portable UTF-8 without a BOM, checkpointing each completed trial."""
-    path.write_bytes((json.dumps(record, indent=2, ensure_ascii=True) + "\n").encode("utf-8"))
+    path.write_bytes((report_text(record) + "\n").encode("utf-8"))

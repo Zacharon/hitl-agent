@@ -1,10 +1,10 @@
-"""Generates the numbers table in the README, so no number there is typed by hand.
+"""Generates the table in docs/NUMBERS.md, so no number there is typed by hand.
 
 Usage:
   python scripts/numbers.py          print the table
   python scripts/numbers.py --json   print the same values as JSON
-  python scripts/numbers.py --write  update the README between the markers
-  python scripts/numbers.py --check  exit non-zero if the README is out of date
+  python scripts/numbers.py --write  update that page between the markers
+  python scripts/numbers.py --check  exit non-zero if the page is out of date
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from hitl_agent import core, gate, orchestrator  # noqa: E402
 from hitl_agent.scenarios import SCENARIOS  # noqa: E402
 from hitl_agent.tools import EffectClass, default_registry  # noqa: E402
 
-README = ROOT / "README.md"
+PAGE = ROOT / "docs/NUMBERS.md"
 START, END = "<!-- numbers:start -->", "<!-- numbers:end -->"
 
 
@@ -90,21 +90,21 @@ def main(argv: list[str] | None = None) -> int:
         print(rendered)
         return 0
 
-    text = README.read_bytes().decode("utf-8")
+    text = PAGE.read_bytes().decode("utf-8")
     pattern = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
     if not pattern.search(text):
-        print("error: README has no numbers markers", file=sys.stderr)
+        print("error: docs/NUMBERS.md has no numbers markers", file=sys.stderr)
         return 2
     updated = pattern.sub(lambda _: f"{START}\n{rendered}\n{END}", text)
     if args.write:
-        README.write_bytes(updated.encode("utf-8"))
-        print("README numbers updated.")
+        PAGE.write_bytes(updated.encode("utf-8"))
+        print("docs/NUMBERS.md numbers updated.")
         return 0
     if updated != text:
-        print("error: README numbers are out of date; run python scripts/numbers.py --write",
+        print("error: docs/NUMBERS.md numbers are out of date; run python scripts/numbers.py --write",
               file=sys.stderr)
         return 1
-    print("README numbers match.")
+    print("docs/NUMBERS.md numbers match.")
     return 0
 
 

@@ -10,9 +10,10 @@ import os
 import secrets
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .canonical import confirmation_code, display_action
 from .chain import verify_chain
@@ -26,6 +27,7 @@ from .sandbox import Sandbox
 from .scenarios import COMMON_FILES, SCENARIOS
 from .store import FINISHED, Approval, Store
 from .tools import ToolContext, ToolSpec, atomic_write, default_registry
+from .trace import build_trace, render_trace
 
 EXIT_OK = 0
 EXIT_ERROR = 2
@@ -133,9 +135,11 @@ def cmd_resume(env: Env, run_id: str) -> CommandResult:
         raise CommandError(f"run {run_id} is {run['status']} and cannot be resumed")
     waiting = [a for a in env.store.list_approvals("pending") if a.run_id == run_id]
     if waiting:
+        reason = f"waiting for a human decision on {waiting[0].id}"
+        if run["reason"].startswith(reason):
+            reason = run["reason"]  # may add that an earlier attempt was interrupted
         state = {"run_id": run_id, "status": PAUSED, "approval_id": waiting[0].id,
-                 "reason": f"waiting for a human decision on {waiting[0].id}",
-                 "scenario": run["scenario"]}
+                 "reason": reason, "scenario": run["scenario"]}
         return _run_result(env, state)
     state = _orchestrator(env, run["scenario"], run["planner"]).advance(run_id)
     state["scenario"] = run["scenario"]
@@ -192,6 +196,23 @@ def cmd_snapshot_read_only(home: Path, approval_id: str) -> CommandResult:
         raise CommandError(f"no readable state in {home}: {exc}") from exc
     finally:
         store.close()
+
+
+def cmd_trace(home: Path, run_id: str, include_prompts: bool = False) -> CommandResult:
+    """Rebuild one run from stored state. Opened read-only, so a read creates nothing."""
+    path = home / "agent.db"
+    if not path.is_file():
+        raise CommandError(f"no run with id {run_id}: no state in {home}")
+    store = Store.read_only(path)
+    try:
+        trace = build_trace(store, run_id, include_prompts)
+    except sqlite3.DatabaseError as exc:
+        raise CommandError(f"no readable state in {home}: {exc}") from exc
+    finally:
+        store.close()
+    if trace is None:
+        raise CommandError(f"no run with id {run_id}")
+    return CommandResult(True, trace, render_trace(trace))
 
 
 def _after_decision(env: Env, decision_ok: bool, run_id: str | None, data: dict[str, Any],

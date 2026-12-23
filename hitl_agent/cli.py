@@ -6,8 +6,8 @@ import argparse
 import json
 import sqlite3
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from . import core
 from .human import TTYConsole
@@ -40,6 +40,10 @@ def build_parser() -> argparse.ArgumentParser:
     receipts.add_argument("--run", default=None)
     receipts.add_argument("--include-prompt", action="store_true",
                           help="include full approval text in JSON, including arguments")
+    trace = add("trace", "show every step of a run in order (read-only)")
+    trace.add_argument("run_id")
+    trace.add_argument("--prompts", action="store_true",
+                       help="include the full text sent to the model and shown to the person")
     add("verify-receipts", "recompute the receipt hash chain").add_argument(
         "--legacy", type=int, default=0, metavar="N",
         help="receipts recorded before the chain existed (default: 0; any other count fails)")
@@ -69,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "snapshot":
             # Read-only command: it opens no writable environment at all.
             result = core.cmd_snapshot_read_only(home, args.approval_id)
+        elif args.command == "trace":
+            result = core.cmd_trace(home, args.run_id, args.prompts)
         else:
             env = core.Env(home)
             result = _dispatch(args, env)

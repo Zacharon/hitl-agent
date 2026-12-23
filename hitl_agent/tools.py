@@ -6,12 +6,15 @@ exact READ_ONLY declaration as side-effecting.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .sandbox import Sandbox, SandboxError
 
@@ -26,7 +29,7 @@ class EffectClass(Enum):
 
 
 class ToolError(Exception):
-    """A tool could not do what was asked. Reported to the planner as a refusal."""
+    """A tool could not do what was asked."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,11 @@ class ToolContext:
     outbox: Path
     # Set by the gate on an approved side effect. Makes the effect idempotent.
     effect_key: str | None = None
+    # Which attempt this is. Later attempts have higher numbers.
+    attempt: int = 0
+    # Raises if this attempt must not change the target any more. A handler calls it as the
+    # last thing before its effect.
+    before_effect: Callable[[], None] = lambda: None
 
 
 Handler = Callable[[dict[str, Any], ToolContext], dict[str, Any]]
@@ -50,6 +58,13 @@ class ToolSpec:
     effect: Any = None
     path_param: str | None = None
     description: str = ""
+    # What may happen after a crash or an error between the claim and the record. With none
+    # of these set, the gate asks a person again instead of repeating the action.
+    # keyed: repeating with the same effect_key cannot produce a second effect.
+    keyed: bool = False
+    # For a tool that replaces one target: its state now, and the state the action leaves.
+    target_state: Callable[[dict[str, Any], ToolContext], str] | None = None
+    state_after: Callable[[dict[str, Any]], str] | None = None
 
 
 def validate_args(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> str | None:
@@ -74,17 +89,25 @@ def validate_args(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> str
     return None
 
 
-def atomic_write(path: Path, data: bytes, temp_tag: str) -> None:
+def atomic_write(
+    path: Path, data: bytes, temp_tag: str, attempt: int = 0,
+    before_replace: Callable[[], None] = lambda: None,
+) -> None:
     """Write whole-or-nothing. Repeating it with the same data changes nothing."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.parent / f".{temp_tag}.tmp"
+    temp = path.parent / f".{temp_tag}.tmp.{attempt}"
+    for left in path.parent.glob(f".{temp_tag}.tmp*"):
+        if left.name < temp.name:  # from an earlier attempt, which has lost its claim
+            with suppress(OSError):  # it may be stuck rather than dead, with the file open
+                left.unlink()
     try:
         with open(temp, "wb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
+        before_replace()
         os.replace(temp, path)
-    except OSError:
+    except Exception:
         temp.unlink(missing_ok=True)
         raise
 
@@ -129,19 +152,41 @@ def _write_file(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
         raise ToolError("write_file needs an effect key from the gate")
     path = ctx.sandbox.resolve(args["path"])
     data = args["content"].encode("utf-8")
-    atomic_write(path, data, ctx.effect_key)
+    atomic_write(path, data, ctx.effect_key, ctx.attempt, ctx.before_effect)
     return {"path": args["path"], "bytes": len(data)}
+
+
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _file_state(args: dict[str, Any], ctx: ToolContext) -> str:
+    return _state_of(ctx.sandbox.resolve(args["path"]))
+
+
+def _state_of(path: Path) -> str:
+    if path.is_dir():
+        return "folder"
+    return _digest(path.read_bytes()) if path.exists() else "absent"
 
 
 def _send_message(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     """Local outbox only: one file per approval id. Nothing touches the network."""
     if ctx.effect_key is None:
         raise ToolError("send_message needs an effect key from the gate")
-    record = {"to": args["to"], "subject": args["subject"], "body": args["body"]}
-    data = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode("utf-8")
     name = f"{ctx.effect_key}.json"
-    atomic_write(ctx.outbox / name, data, ctx.effect_key)
+    atomic_write(ctx.outbox / name, _message_bytes(args), ctx.effect_key, ctx.attempt,
+                 ctx.before_effect)
     return {"outbox_file": name, "to": args["to"]}
+
+
+def _message_bytes(args: dict[str, Any]) -> bytes:
+    record = {"to": args["to"], "subject": args["subject"], "body": args["body"]}
+    return (json.dumps(record, sort_keys=True, indent=2) + "\n").encode("utf-8")
+
+
+def _message_state(args: dict[str, Any], ctx: ToolContext) -> str:
+    return _state_of(ctx.outbox / f"{ctx.effect_key}.json")
 
 
 def default_registry() -> dict[str, ToolSpec]:
@@ -155,9 +200,13 @@ def default_registry() -> dict[str, ToolSpec]:
                  "Format a message and return the text. Sends nothing, stores nothing."),
         ToolSpec("write_file", _write_file, ("path", "content"),
                  EffectClass.SIDE_EFFECTING, "path",
-                 "Create or overwrite a file in the sandbox. Needs human approval."),
+                 "Create or overwrite a file in the sandbox. Needs human approval.",
+                 target_state=_file_state,
+                 state_after=lambda args: _digest(args["content"].encode("utf-8"))),
         ToolSpec("send_message", _send_message, ("to", "subject", "body"),
                  EffectClass.SIDE_EFFECTING, None,
-                 "Put a message in the local outbox. Needs human approval."),
+                 "Put a message in the local outbox. Needs human approval.", keyed=True,
+                 target_state=_message_state,
+                 state_after=lambda args: _digest(_message_bytes(args))),
     ]
     return {spec.name: spec for spec in specs}

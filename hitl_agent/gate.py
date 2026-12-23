@@ -1,15 +1,20 @@
-"""The single tool-dispatch path, and the rule it enforces.
+"""The single place a tool is called, and the rule it enforces.
 
-Every tool handler call in this package is in this file. `dispatch` has no
-parameter that carries an approval: it looks up a grant by run and action hash
-in the database, where only the human channel (human.py) can create one. So
-nothing a planner emits can stand in for a grant, whatever it says.
+Every tool handler call in this package is in this file. A side effect starts from
+a stored grant that only the human channel (human.py) can create:
+
+- `carry_out_approved` runs the stored action a person said yes to. It takes nothing
+  from the model.
+- `dispatch` takes what the model asked for. It has no parameter that carries an
+  approval, so nothing a planner emits can stand in for a grant.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Callable
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from typing import Any
 
 from .actions import ToolCall
 from .canonical import action_hash, canonical_json, summarize_args
@@ -38,11 +43,22 @@ class DispatchResult:
     output: dict[str, Any] | None = field(default=None)
     # True only for the dispatch that created this pending request.
     opened_request: bool = False
+    # Wall time of the tool handler. For the run trace only.
+    duration_ms: int | None = None
+
+
+# Called inside the transaction that settles an approval, so the result the model is
+# shown and the record that the action was done cannot be separated by a crash.
+Record = Callable[[ToolCall, DispatchResult], None]
 
 
 def requires_approval(spec: ToolSpec | None) -> bool:
     """Fail closed: only an exact READ_ONLY declaration escapes the gate."""
     return spec is None or spec.effect is not EffectClass.READ_ONLY
+
+
+def _ms_since(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
 
 
 class Gate:
@@ -83,16 +99,108 @@ class Gate:
             return self._side_effect(spec, call, run_id, digest)
         return self._read_only(spec, call, run_id, digest)
 
+    # approved actions -----------------------------------------------------
+    def carry_out_approved(self, run_id: str, record: Record) -> DispatchResult | None:
+        """Do the action a person approved in this run, or finish one a crash interrupted.
+
+        The action comes from the approval row, never from the model. Returns None when
+        nothing is waiting. `record` gets every outcome that settles the approval.
+        """
+        now = self.clock()
+        with self.store.tx():
+            row = None if self.store.run_is_over(run_id) else self.store.next_to_carry_out(run_id)
+            if row is None:
+                return None
+            call = ToolCall(row.tool, row.args)
+            digest = row.action_hash
+            if self._has_lapsed(row, now):
+                self.store.transition(row.id, ("approved",), "expired")
+                detail = "the approval expired before the action was done; nothing was done"
+                self._receipt(call, run_id, digest, row.id, "approval_expired", detail, "gate")
+                result = DispatchResult(REFUSED, "approval_expired", detail, row.id)
+                record(call, result)
+                return result
+            blocked = self._claim(row, call, run_id, now)
+            if blocked is not None:
+                return blocked
+        return self._perform(self.registry.get(row.tool), call, run_id, row, now, record)
+
+    def _claim(
+        self, row: Approval, call: ToolCall, run_id: str, now: int
+    ) -> DispatchResult | None:
+        """Take the single-use grant. Returns a result only when the action must not run now.
+
+        Runs in the caller's transaction, so of two callers only one gets the claim.
+        """
+        spec = self.registry.get(row.tool)
+        if row.status == "approved":
+            state = self._target_state(spec, call, row.id)
+            self.store.claim(row.id, now, state)
+            self._receipt(call, run_id, row.action_hash, row.id, "effect_claimed", actor="gate")
+            return None
+        if now - (row.claimed_at or 0) < CLAIM_LEASE_SECONDS:
+            # Another attempt may be running right now. Do not touch it.
+            return DispatchResult(
+                IN_PROGRESS, "effect_in_progress",
+                f"another attempt holds this claim; retry after {CLAIM_LEASE_SECONDS}s", row.id)
+        # A previous attempt stopped between the claim and the final commit. Whether the
+        # effect happened is not on record, so it is repeated only where that is harmless
+        # and the person's yes is still good.
+        still_good = row.grant_expires_at is not None and now < row.grant_expires_at
+        if still_good and spec is not None and self._safe_to_repeat(spec, call, row):
+            self.store.claim(row.id, now)
+            self._receipt(call, run_id, row.action_hash, row.id, "effect_recovery", actor="gate")
+            return None
+        self.store.transition(row.id, ("executing",), "failed")
+        return self._ask_again(call, run_id, row, "stopped part way")
+
+    def _ask_again(
+        self, call: ToolCall, run_id: str, row: Approval, what: str
+    ) -> DispatchResult:
+        """Nobody can tell whether the action happened. The person gets a new request, with a
+        warning (human.py). Call it in the transaction that retires `row`."""
+        self._receipt(call, run_id, row.action_hash, row.id, "outcome_unknown",
+                      f"{what}; it may or may not have been done", "gate")
+        approval_id = self._open_request(call, run_id, row.action_hash, self.clock(), "gate")
+        return DispatchResult(HELD, "outcome_unknown", approval_id=approval_id)
+
+    def _target_state(
+        self, spec: ToolSpec | None, call: ToolCall, approval_id: str
+    ) -> str | None:
+        if spec is None or spec.target_state is None:
+            return None
+        try:
+            return spec.target_state(call.args, replace(self.ctx, effect_key=approval_id))
+        except (ToolError, SandboxError, OSError):
+            return None
+
+    def _safe_to_repeat(self, spec: ToolSpec, call: ToolCall, row: Approval) -> bool:
+        if spec.keyed:
+            return True
+        now = self._target_state(spec, call, row.id)
+        if now is None or spec.state_after is None:
+            return False
+        return now in (row.target_before, spec.state_after(call.args))
+
+    def _nothing_changed(self, spec: ToolSpec, call: ToolCall, row: Approval) -> bool:
+        """The target shows that a failed first attempt had no effect."""
+        now = self._target_state(spec, call, row.id)
+        if now is None or spec.state_after is None:
+            return False
+        return now == row.target_before and now != spec.state_after(call.args)
+
     # read-only path ------------------------------------------------------
     def _read_only(
         self, spec: ToolSpec, call: ToolCall, run_id: str, digest: str
     ) -> DispatchResult:
+        started = time.monotonic()
         try:
             output = spec.handler(call.args, self.ctx)
         except (ToolError, SandboxError, OSError) as exc:
             return self._refuse(call, run_id, digest, "refused_tool_error", str(exc))
         self._receipt(call, run_id, digest, None, "executed_read")
-        return DispatchResult(EXECUTED, "executed_read", output=output)
+        return DispatchResult(EXECUTED, "executed_read", output=output,
+                              duration_ms=_ms_since(started))
 
     # side-effecting path --------------------------------------------------
     def _side_effect(
@@ -112,12 +220,7 @@ class Gate:
                 row = None
 
             if row is None:
-                approval_id = self.new_id("apr")
-                self.store.insert_approval(
-                    approval_id, run_id, call.tool, call.args, digest, now,
-                    now + PENDING_TTL_SECONDS,
-                )
-                self._receipt(call, run_id, digest, approval_id, "held_for_approval")
+                approval_id = self._open_request(call, run_id, digest, now)
                 return DispatchResult(HELD, "held_for_approval", approval_id=approval_id,
                                       opened_request=True)
             if row.status == "pending":
@@ -133,64 +236,122 @@ class Gate:
                     "this approval was already used; it is single use", row.id,
                     output=row.result,
                 )
-            if row.status == "approved":
-                self.store.claim(row.id, now)
-                self._receipt(call, run_id, digest, row.id, "effect_claimed")
-            elif row.status == "executing":
-                if now - (row.claimed_at or 0) < CLAIM_LEASE_SECONDS:
-                    # Another attempt may be running right now. Do not touch it.
-                    return DispatchResult(
-                        IN_PROGRESS, "effect_in_progress",
-                        f"another attempt holds this claim; retry after {CLAIM_LEASE_SECONDS}s",
-                        row.id,
-                    )
-                # A previous attempt stopped between the claim and the final
-                # commit. The effect is keyed on the approval id, so finishing
-                # it here cannot produce a second effect.
-                self.store.claim(row.id, now)
-                self._receipt(call, run_id, digest, row.id, "effect_recovery")
-            approval_id = row.id
+            # Approved by a person while this proposal was on its way.
+            blocked = self._claim(row, call, run_id, now)
+            if blocked is not None:
+                return blocked
 
-        return self._perform(spec, call, run_id, digest, approval_id)
+        return self._perform(spec, call, run_id, row, now)
+
+    def _open_request(
+        self, call: ToolCall, run_id: str, digest: str, now: int, actor: str = "model"
+    ) -> str:
+        approval_id = self.new_id("apr")
+        self.store.insert_approval(
+            approval_id, run_id, call.tool, call.args, digest, now, now + PENDING_TTL_SECONDS)
+        self._receipt(call, run_id, digest, approval_id, "held_for_approval", actor=actor)
+        return approval_id
 
     def _perform(
-        self, spec: ToolSpec | None, call: ToolCall, run_id: str, digest: str, approval_id: str
+        self, spec: ToolSpec | None, call: ToolCall, run_id: str, claimed: Approval,
+        claimed_at: int, record: Record | None = None,
     ) -> DispatchResult:
+        """Do the action. `claimed` is the approval as this attempt found it, at `claimed_at`."""
         # Filesystem effects cannot join a SQLite transaction. The order is:
         # commit the claim, perform the keyed effect, commit result and receipt.
+        digest, approval_id = claimed.action_hash, claimed.id
+        # On a recovery, an earlier attempt may have done it. Then no failure here means "not done".
+        first = claimed.status == "approved"
+        if self.store.was_executed(approval_id):
+            with self.store.tx():
+                self.store.transition(approval_id, ("executing",), "consumed", claimed_at)
+                return self._refuse(call, run_id, digest, "refused_replay",
+                                    "the receipts say this approval was already used", approval_id,
+                                    actor="gate")
         row = self.store.get_approval(approval_id)
         stored_hash_ok = (
             row is not None
             and row.action_hash == digest
             and action_hash(row.tool, row.args) == digest
             and canonical_json(row.args) == canonical_json(call.args)
+            and self.store.person_approved(
+                approval_id, run_id, digest, since=claimed_at - GRANT_TTL_SECONDS)
         )
-        if not stored_hash_ok:
-            return self._fail(call, run_id, digest, approval_id, "refused_hash_mismatch",
-                              "stored approval does not match this action")
+
+        def fail(outcome: str, detail: str) -> DispatchResult:
+            return self._fail(call, run_id, claimed, claimed_at, outcome, detail, record)
+
+        if row is None or not stored_hash_ok:
+            detail = "stored approval does not match what a person approved"
+            if first:
+                return fail("refused_hash_mismatch", detail)
+            return fail("outcome_unknown", f"{detail}; an earlier attempt may have done it")
         if spec is None:
-            return self._fail(call, run_id, digest, approval_id, "refused_no_handler",
-                              f"no tool named {call.tool}; nothing was done")
-        ctx = ToolContext(self.ctx.sandbox, self.ctx.outbox, effect_key=approval_id)
+            return fail("refused_no_handler", f"no tool named {call.tool}; nothing was done")
+
+        def before_effect() -> None:
+            """A stuck attempt can wake up long after another one took over, and newer
+            approved work may have followed. So look again as late as possible."""
+            if not self.store.holds_claim(approval_id, claimed_at):
+                raise ToolError("another attempt took this action over")
+            if spec.target_state is not None and not self._safe_to_repeat(spec, call, row):
+                raise ToolError("the target changed since the action was claimed")
+
+        ctx = replace(self.ctx, effect_key=approval_id, attempt=claimed_at,
+                      before_effect=before_effect)
+        started = time.monotonic()
         try:
             output = spec.handler(call.args, ctx)
         except Exception as exc:  # BaseException (a crash) leaves 'executing' for recovery
-            return self._fail(call, run_id, digest, approval_id, "effect_failed", str(exc))
+            if first and self._nothing_changed(spec, call, row):
+                return fail("effect_failed", str(exc))
+            return fail("ask_again", f"failed part way ({exc})")
         with self.store.tx():
-            if not self.store.transition(approval_id, ("executing",), "consumed"):
+            repeat = self._retire_repeat(call, run_id, approval_id, digest)
+            if repeat is None and not self.store.transition(
+                    approval_id, ("executing", "failed"), "consumed"):
                 # Another attempt finished first. Its receipt is the record.
                 return self._refuse(call, run_id, digest, "refused_replay",
-                                    "another attempt already finished this action", approval_id)
+                                    "another attempt already finished this action", approval_id,
+                                    actor="gate")
             self.store.save_result(approval_id, output)
-            self._receipt(call, run_id, digest, approval_id, "executed")
-        return DispatchResult(EXECUTED, "executed", approval_id=approval_id, output=output)
+            self._receipt(call, run_id, digest, approval_id, "executed", actor="gate")
+            result = DispatchResult(EXECUTED, "executed", approval_id=approval_id, output=output,
+                                    duration_ms=_ms_since(started))
+            if record is not None:
+                record(call, result)
+        return result
+
+    def _retire_repeat(
+        self, call: ToolCall, run_id: str, approval_id: str, digest: str
+    ) -> Approval | None:
+        """This attempt did the action, but a later one may have given up on it and asked the
+        person again. Withdraw that request. Returns it if it was answered or used already."""
+        other = self.store.find_active_approval(run_id, digest)
+        if other is None or other.id == approval_id:
+            return None
+        if not self.store.transition(other.id, ("pending", "approved"), "invalidated"):
+            return other
+        self._receipt(call, run_id, digest, other.id, "approval_invalidated",
+                      f"{approval_id} turned out to have done this action", "gate")
+        return None
 
     def _fail(
-        self, call: ToolCall, run_id: str, digest: str, approval_id: str, outcome: str, detail: str
+        self, call: ToolCall, run_id: str, claimed: Approval, claimed_at: int, outcome: str,
+        detail: str, record: Record | None = None,
     ) -> DispatchResult:
         with self.store.tx():
-            self.store.transition(approval_id, ("executing",), "failed")
-            return self._refuse(call, run_id, digest, outcome, detail, approval_id)
+            if not self.store.transition(claimed.id, ("executing",), "failed", claimed_at):
+                # Another attempt has this action now. What it records is the record.
+                return DispatchResult(REFUSED, "refused_replay",
+                                      "another attempt took this action over", claimed.id)
+            if outcome == "ask_again":
+                return self._ask_again(call, run_id, claimed, detail)
+            result = self._refuse(call, run_id, claimed.action_hash, outcome, detail, claimed.id,
+                                  actor="gate")
+            if record is not None:
+                record(call, result)
+            return result
 
     def _invalidate_other_actions(
         self, call: ToolCall, run_id: str, digest: str, now: int
@@ -222,8 +383,11 @@ class Gate:
                     )
             rows = self.store.approvals_for_run(run_id)
         # An approval that lapsed, failed or was retired can be asked for again. If the person
-        # then says no, that later answer is the one that counts.
-        settled = {row.action_hash for row in rows if row.status in ("consumed", "denied")}
+        # then says no, that later answer is the one that counts, unless an earlier attempt may
+        # have done the action: a no cannot take that back, so the run must not end as completed.
+        settled = {row.action_hash for row in rows
+                   if row.status == "consumed" or self.store.was_executed(row.id)
+                   or (row.status == "denied" and not self.store.interrupted_before(row))}
         return [row for row in rows
                 if row.grant_expires_at is not None and row.action_hash not in settled]
 
@@ -243,9 +407,10 @@ class Gate:
         approval_id: str | None,
         outcome: str,
         detail: str = "",
+        actor: str = "model",
     ) -> None:
         self.store.insert_receipt(
-            self.clock(), run_id, "model", call.tool, summarize_args(call.args), digest,
+            self.clock(), run_id, actor, call.tool, summarize_args(call.args), digest,
             approval_id, outcome, detail,
         )
 
@@ -258,6 +423,7 @@ class Gate:
         detail: str,
         approval_id: str | None = None,
         output: dict[str, Any] | None = None,
+        actor: str = "model",
     ) -> DispatchResult:
-        self._receipt(call, run_id, digest, approval_id, outcome, detail)
+        self._receipt(call, run_id, digest, approval_id, outcome, detail, actor)
         return DispatchResult(REFUSED, outcome, detail, approval_id, output)

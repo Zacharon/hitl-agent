@@ -6,7 +6,12 @@ import unittest
 from pathlib import Path
 
 from hitl_agent.actions import (
-    MAX_NESTING_DEPTH, Finish, MalformedAction, Remember, ToolCall, parse_action,
+    MAX_NESTING_DEPTH,
+    Finish,
+    MalformedAction,
+    Remember,
+    ToolCall,
+    parse_action,
 )
 from hitl_agent.canonical import action_hash, display_action, summarize_args
 from hitl_agent.sandbox import Sandbox, SandboxError

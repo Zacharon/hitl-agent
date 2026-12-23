@@ -44,7 +44,7 @@ class ChainTests(EnvTestCase):
         rows = self.env.store.receipts()
         self.assertGreaterEqual(len(rows), 4)
         self.assertEqual(rows[0]["prev_hash"], GENESIS)
-        for before, after in zip(rows, rows[1:]):
+        for before, after in zip(rows, rows[1:], strict=False):
             self.assertEqual(after["prev_hash"], before["entry_hash"])
         result = core.cmd_verify_receipts(self.env)
         self.assertTrue(result.ok, result.text)

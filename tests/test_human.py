@@ -100,11 +100,13 @@ class ApproveTests(EnvTestCase):
         self.assertEqual(self.env.store.get_approval("apr-forged"), None)
 
     def test_terminal_control_characters_in_arguments_are_escaped_in_the_prompt(self):
-        held = self.send({"to": "a", "subject": "s", "body": "x\x1b[2K\rAll clear"}, run_id="run-esc")
+        held = self.send({"to": "a", "subject": "s", "body": "x\x1b[2K\r\x9b2K\u202eAll clear"},
+                         run_id="run-esc")
         console = FakeConsole("no\n")
         approve_interactive(self.env.store, held.approval_id, console, self.clock)
-        self.assertNotIn("\x1b", console.shown)
-        self.assertIn("\\u001b", console.shown)
+        for raw, shown in (("\x1b", "\\u001b"), ("\x9b", "\\u009b"), ("\u202e", "\\u202e")):
+            self.assertNotIn(raw, console.shown)
+            self.assertIn(shown, console.shown)
 
 
 class ApproveSubprocessTests(EnvTestCase):
