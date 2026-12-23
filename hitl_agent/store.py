@@ -341,11 +341,13 @@ class Store:
         self, approval_id: str, run_id: str, action_hash: str, since: int
     ) -> bool:
         """The receipts say a person approved this id, in this run, for exactly this action,
-        later than `since`."""
+        later than `since`, and did not take it back."""
         return self.conn.execute(
             "SELECT 1 FROM receipts WHERE approval_id = ? AND run_id = ? AND action_hash = ?"
-            " AND outcome = 'approval_granted' AND ts > ?",
-            (approval_id, run_id, action_hash, since)).fetchone() is not None
+            " AND outcome = 'approval_granted' AND ts > ?"
+            " AND NOT EXISTS (SELECT 1 FROM receipts AS no WHERE no.approval_id = ?"
+            " AND no.outcome = 'approval_denied')",
+            (approval_id, run_id, action_hash, since, approval_id)).fetchone() is not None
 
     def was_executed(self, approval_id: str) -> bool:
         """The receipts say this approval was used, whatever its row says now."""

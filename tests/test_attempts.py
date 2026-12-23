@@ -107,6 +107,32 @@ class FailedAttemptTests(AttemptTestCase):
         self.assertEqual(len(outbox_files(self.env)), 1)
         self.assertEqual((result.status, result.outcome), (HELD, "outcome_unknown"))
 
+    def test_a_no_does_not_settle_an_action_that_may_have_happened(self):
+        """Sent, crashed before the receipt, asked again, refused. One message is out there."""
+        first = self.approved()
+        self.wrap("send_message", after=die)
+        with self.assertRaises(SimulatedCrash):
+            self.carry_out()
+        self.env.registry = default_registry()
+        self.clock.now += GRANT_TTL_SECONDS + 100
+        asked_again = self.carry_out()
+        self.assertEqual((asked_again.status, asked_again.outcome), (HELD, "outcome_unknown"))
+        self.assertTrue(deny(self.env.store, asked_again.approval_id, self.clock).ok)
+        ended = self.finish_run()
+        self.assertEqual(len(outbox_files(self.env)), 1)
+        self.assertEqual(ended["status"], "stopped")
+        self.assertIn("stopped_approved_not_done", ended["reason"])
+        self.assertIn(first, ended["reason"])
+
+    def test_a_no_after_a_plain_failure_settles_it(self):
+        """The first attempt is known to have done nothing, so the no is the whole answer."""
+        self.approved()
+        with mock.patch.object(tools.os, "replace", file_is_open):
+            self.assertEqual(self.carry_out().outcome, "effect_failed")
+        self.assertTrue(deny(self.env.store, self.ask(), self.clock).ok)
+        self.assertEqual(self.finish_run()["status"], "completed")
+        self.assertEqual(outbox_files(self.env), [])
+
     def test_a_first_attempt_that_changed_nothing_is_a_plain_failure(self):
         for tool, args in (("send_message", SEND_ARGS), ("write_file", WRITE_ARGS)):
             with self.subTest(tool=tool):
@@ -300,6 +326,13 @@ class GrantOnRecordTests(AttemptTestCase):
         self.assertEqual(outbox_files(self.env), [])
         self.assertEqual(self.status(approval_id), "consumed")
         self.assertEqual(self.finish_run()["status"], "completed")
+
+    def test_a_yes_that_was_taken_back_cannot_be_restored(self):
+        approval_id = self.approved()
+        self.assertTrue(deny(self.env.store, approval_id, self.clock).ok)
+        self.edit("status = 'approved'")
+        self.assertEqual(self.carry_out().outcome, "refused_hash_mismatch")
+        self.assertEqual(outbox_files(self.env), [])
 
     def test_an_approval_moved_to_another_run_does_nothing(self):
         self.approved()

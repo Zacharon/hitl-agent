@@ -35,7 +35,7 @@ All of these exit with code 3. A stopped run is final: its open requests are clo
 
 | Status | Meaning | Do this |
 |---|---|---|
-| `stopped_approved_not_done` | A person said yes, and there is no record that the action was done. The yes expired before the run continued, the action failed and changed nothing, or the model asked for something else in between. | Read `trace` for the reason. Check the outbox or file. Start a new run and answer within 10 minutes |
+| `stopped_approved_not_done` | A person said yes, and there is no record that the action was done. The yes expired before the run continued, the action failed and changed nothing, or the model asked for something else in between. Or nobody could tell whether it was done, and the person said no to doing it again. | Read `trace` for the reason. Check the outbox or file. Start a new run and answer within 10 minutes |
 | `stopped_malformed_output` | The model's reply was not one valid action. It is not retried. | Read the raw reply in `trace`. If it is JSON inside a code fence, the endpoint is ignoring the schema |
 | `stopped_planner_error` | The model could not be reached after three attempts, or the error was one that retrying cannot fix, such as HTTP 401 or a missing model. | `trace` lists each attempt. Fix the endpoint, model name or key |
 | `stopped_step_limit` | 16 model turns without a finish. | Read `trace` for a loop. A smaller task or a stronger model is the usual fix |

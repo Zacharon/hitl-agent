@@ -143,6 +143,10 @@ MUTANTS = [
     ("person_receipt_not_required", "hitl_agent/gate.py",
      "and self.store.person_approved(\n                approval_id, run_id, digest,"
      " since=claimed_at - GRANT_TTL_SECONDS)", "and True"),
+    ("a_no_hides_an_unknown_outcome", "hitl_agent/gate.py",
+     "and not self.store.interrupted_before(row))}", "and True)}"),
+    ("a_yes_taken_back_can_be_restored", "hitl_agent/store.py",
+     "no.outcome = 'approval_denied'", "no.outcome = 'nothing'"),
     ("changed_file_overwritten_after_crash", "hitl_agent/gate.py",
      "return now in (row.target_before, spec.state_after(call.args))", "return True"),
     ("unknown_outcome_repeated_after_crash", "hitl_agent/gate.py",

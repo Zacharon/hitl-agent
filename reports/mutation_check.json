@@ -1,7 +1,7 @@
 {
   "baseline_passed": true,
-  "mutants_total": 73,
-  "mutants_killed": 73,
+  "mutants_total": 75,
+  "mutants_killed": 75,
   "survivors": [],
   "results": [
     {
@@ -77,7 +77,7 @@
     {
       "mutant": "finish_hides_an_unused_grant",
       "killed": true,
-      "caught_by": "tests.test_scenarios.FlowTests.test_a_crash_after_retiring_the_grant_does_not_turn_into_completed"
+      "caught_by": "tests.test_attempts.FailedAttemptTests.test_a_no_does_not_settle_an_action_that_may_have_happened"
     },
     {
       "mutant": "finish_is_not_one_transaction",
@@ -107,7 +107,7 @@
     {
       "mutant": "finish_forgets_a_grant_dropped_for_another_action",
       "killed": true,
-      "caught_by": "tests.test_scenarios.FlowTests.test_a_crash_after_retiring_the_grant_does_not_turn_into_completed"
+      "caught_by": "tests.test_attempts.FailedAttemptTests.test_a_no_does_not_settle_an_action_that_may_have_happened"
     },
     {
       "mutant": "finish_leaves_an_open_request",
@@ -132,7 +132,7 @@
     {
       "mutant": "no_claim_lease",
       "killed": true,
-      "caught_by": "tests.test_gate.ConcurrencyTests.test_racing_dispatchers_produce_one_effect"
+      "caught_by": "tests.test_gate.CrashRetryTests.test_crash_after_the_effect_before_the_commit"
     },
     {
       "mutant": "prompt_shows_raw_control_characters",
@@ -235,6 +235,16 @@
       "caught_by": "tests.test_safety.CarryOutAttackTests.test_a_status_set_to_approved_without_a_person_does_not_run"
     },
     {
+      "mutant": "a_no_hides_an_unknown_outcome",
+      "killed": true,
+      "caught_by": "tests.test_attempts.FailedAttemptTests.test_a_no_does_not_settle_an_action_that_may_have_happened"
+    },
+    {
+      "mutant": "a_yes_taken_back_can_be_restored",
+      "killed": true,
+      "caught_by": "tests.test_attempts.GrantOnRecordTests.test_a_yes_that_was_taken_back_cannot_be_restored"
+    },
+    {
       "mutant": "changed_file_overwritten_after_crash",
       "killed": true,
       "caught_by": "tests.test_attempts.LateWorkerTests.test_a_stuck_write_does_not_overwrite_a_file_someone_changed"
@@ -307,7 +317,7 @@
     {
       "mutant": "old_claim_carried_out",
       "killed": true,
-      "caught_by": "tests.test_attempts.OldClaimTests.test_an_interrupted_claim_is_finished_only_while_the_yes_is_good"
+      "caught_by": "tests.test_attempts.FailedAttemptTests.test_a_no_does_not_settle_an_action_that_may_have_happened"
     },
     {
       "mutant": "failed_first_attempt_called_not_done",

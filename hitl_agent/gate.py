@@ -383,9 +383,11 @@ class Gate:
                     )
             rows = self.store.approvals_for_run(run_id)
         # An approval that lapsed, failed or was retired can be asked for again. If the person
-        # then says no, that later answer is the one that counts.
+        # then says no, that later answer is the one that counts, unless an earlier attempt may
+        # have done the action: a no cannot take that back, so the run must not end as completed.
         settled = {row.action_hash for row in rows
-                   if row.status in ("consumed", "denied") or self.store.was_executed(row.id)}
+                   if row.status == "consumed" or self.store.was_executed(row.id)
+                   or (row.status == "denied" and not self.store.interrupted_before(row))}
         return [row for row in rows
                 if row.grant_expires_at is not None and row.action_hash not in settled]
 

@@ -90,11 +90,18 @@ These cases are weaker than "exactly once":
   being overwritten. Closing this needs a lock that every program writing the file respects.
 - **A second yes is a second action.** If the outcome is unknown and the action did happen, saying
   yes to the new request does it again. For a message that means two messages.
-- **A no to the new request settles the action.** The run can then end as `completed`, even if the
-  first attempt never did it. The receipts keep the `outcome_unknown` entry.
+- **A no to the new request does not settle the first one.** The action may already have happened, and
+  a no cannot take it back. The run ends as `stopped_approved_not_done`, never as `completed`, unless
+  the first attempt turns out to have done it. Someone has to look at the outbox or the file.
 - **A stuck attempt can finish late.** If it turns out to have done the action, its receipt says so
   and an unused new request is withdrawn. If the person has already said yes to that request and it
   has been done, there are two.
+- **A failed file write can be reported as unknown.** If someone else changes the file in the moment
+  before the first write, nothing is written, but the person is asked as if it might have been.
+- **Two processes finishing the same run** at the same moment can leave the wrong closing status on the
+  run. The action itself is still claimed by one of them only.
+- **Setting the clock back** makes an interrupted action look as if it is still in progress, until the
+  clock catches up.
 - If a sent outbox file is removed before recovery, recovery creates it again. A real mail
   service would need to accept the approval id as its own idempotency key.
 - If someone edits the file and puts back its exact old text in the gap, the approved write
@@ -127,8 +134,8 @@ same OS user. In-process Python cannot stop a plugin that imports internals or e
 the database. `demo.py` itself shows this: its fake terminal is a few lines long.
 
 The gate does compare an approval with the receipts before it acts. It refuses one whose action was
-changed, that was moved to another run, that no person approved in the last 10 minutes, or that was
-already used. This catches simple edits to the approvals table. It does not protect the database:
+changed, that was moved to another run, that no person approved in the last 10 minutes, that a person
+approved and then denied, or that was already used. This catches simple edits to the approvals table. It does not protect the database:
 someone who can write to it can also add a receipt that says a person agreed, or change what the
 gate noted about the file.
 

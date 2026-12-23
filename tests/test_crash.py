@@ -119,7 +119,11 @@ class CrashTests(EnvTestCase):
         first = self.interrupted_unknown("append_log")
         second = self.ask_again("append_log", first)
         deny(self.env.store, second, self.clock)
-        self.assertEqual(self.advance("append_log", self.run_id)["status"], "completed")
+        # The line is there and no receipt says so. The run must not claim that all is well.
+        ended = self.advance("append_log", self.run_id)
+        self.assertEqual(ended["status"], "stopped")
+        self.assertIn(f"stopped_approved_not_done: a person approved append_log ({first})",
+                      ended["reason"])
         self.assertEqual(self.env.sandbox.resolve(LOG).read_text().splitlines(), ["one line"])
 
     def test_the_person_is_warned_and_a_yes_does_it_again(self):
